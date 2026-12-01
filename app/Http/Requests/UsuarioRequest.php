@@ -1,0 +1,75 @@
+<?php
+
+namespace App\Http\Requests;
+
+use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
+
+class UsuarioRequest extends FormRequest
+{
+    public function authorize(): bool
+    {
+        return true;
+    }
+
+    public function rules(): array
+    {
+        return [
+            'rol_id' => [
+                'required',
+                'integer',
+                Rule::exists('roles', 'id')->whereNull('deleted_at'),
+            ],
+            'nombres' => 'required|string|max:255',
+            'ap_paterno' => 'nullable|string|max:255',
+            'ap_materno' => 'nullable|string|max:255',
+            'cedula' => [
+                'nullable',
+                'string',
+                'max:20',
+                Rule::unique('usuarios', 'cedula')->ignore($this->usuario?->id)->whereNull('deleted_at'),
+            ],
+            'email' => [
+                'required',
+                'email',
+                'max:255',
+                Rule::unique('usuarios', 'email')->ignore($this->usuario?->id)->whereNull('deleted_at'),
+            ],
+            'password' => $this->isMethod('post') ? 'required|string|min:8' : 'nullable|string|min:8',
+            'direccion' => 'nullable|string|max:255',
+            'celular' => 'nullable|string|max:20',
+            'estado' => 'boolean',
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'rol_id.required' => 'El rol es obligatorio.',
+            'rol_id.integer' => 'El rol debe ser un número entero.',
+            'rol_id.exists' => 'El rol seleccionado no existe.',
+            'nombres.required' => 'El nombre es obligatorio.',
+            'nombres.string' => 'El nombre debe ser un texto.',
+            'nombres.max' => 'El nombre no puede exceder 255 caracteres.',
+            'ap_paterno.string' => 'El apellido paterno debe ser un texto.',
+            'ap_paterno.max' => 'El apellido paterno no puede exceder 255 caracteres.',
+            'ap_materno.string' => 'El apellido materno debe ser un texto.',
+            'ap_materno.max' => 'El apellido materno no puede exceder 255 caracteres.',
+            'cedula.string' => 'La cédula debe ser un texto.',
+            'cedula.max' => 'La cédula no puede exceder 20 caracteres.',
+            'cedula.unique' => 'Esta cédula ya está registrada.',
+            'email.required' => 'El email es obligatorio.',
+            'email.email' => 'El email debe ser válido.',
+            'email.max' => 'El email no puede exceder 255 caracteres.',
+            'email.unique' => 'Este email ya está registrado.',
+            'password.required' => 'La contraseña es obligatoria.',
+            'password.string' => 'La contraseña debe ser un texto.',
+            'password.min' => 'La contraseña debe tener al menos 8 caracteres.',
+            'direccion.string' => 'La dirección debe ser un texto.',
+            'direccion.max' => 'La dirección no puede exceder 255 caracteres.',
+            'celular.string' => 'El celular debe ser un texto.',
+            'celular.max' => 'El celular no puede exceder 20 caracteres.',
+            'estado.boolean' => 'El estado debe ser verdadero o falso.',
+        ];
+    }
+}

@@ -50,6 +50,19 @@ class Usuario extends Authenticatable
         return $this->belongsTo(Rol::class, 'rol_id');
     }
 
+    public function tienePermiso(string $slug): bool
+    {
+        if (!$this->estado || !$this->rol || !$this->rol->estado) {
+            return false;
+        }
+
+        return $this->rol->permisos()
+            ->where('permisos.slug', $slug)
+            ->where('permisos.estado', true)
+            ->exists();
+    }
+
+
     public function autos(): HasMany
     {
         return $this->hasMany(Auto::class, 'usuario_creador_id');

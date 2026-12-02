@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use Database\Seeders\AdministradorInicialSeeder;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 
@@ -12,8 +13,15 @@ class DatabaseSeeder extends Seeder
     /**
      * Seed the application's database.
      */
-    public function run(): void
+   public function run(): void
     {
-        $this->call(DemoUserSeeder::class);
+        $this->call([
+            AdministradorInicialSeeder::class,
+            RolSeeder::class,
+            PermisoSeeder::class,
+            RolPermisoSeeder::class,
+        ]);
     }
+   
+
 }

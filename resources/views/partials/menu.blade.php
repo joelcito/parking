@@ -3,12 +3,34 @@
         <div class="location"><span class="location-icon">▦</span><div>Parqueo Central<small>Sede principal · Caracas</small></div><span class="online"></span></div>
         <nav id="navigation" aria-label="Navegación principal">
             @foreach ($navigation as $group => $items)
-            <div class="nav-heading">{{ $group }}</div>
-            @foreach ($items as $id => $label)
-            <a class="nav-link {{ $module === $id ? 'active' : '' }}" href="{{ route('parking.index', $id) }}" @if ($module === $id) aria-current="page" @endif>
-                <span class="nav-icon">@include('partials.icon', ['name' => config('parqueo.icons.'.$id, 'grid')])</span>{{ $label }}
-            </a>
-            @endforeach
+                @php $itemsVisibles = []; @endphp
+
+                @foreach ($items as $id => $label)
+                    @php
+                        $permiso = config('parqueo.permissions.'.$id);
+                    @endphp
+
+                    @if ($permiso && auth()->user()->tienePermiso($permiso))
+                        @php $itemsVisibles[$id] = $label; @endphp
+                    @endif
+                @endforeach
+
+                @if (count($itemsVisibles))
+                    <div class="nav-heading">{{ $group }}</div>
+
+                    @foreach ($itemsVisibles as $id => $label)
+                        <a class="nav-link {{ $module === $id ? 'active' : '' }}"
+                        href="{{ route('parking.index', $id) }}"
+                        @if ($module === $id) aria-current="page" @endif>
+                            <span class="nav-icon">
+                                @include('partials.icon', [
+                                    'name' => config('parqueo.icons.'.$id, 'grid')
+                                ])
+                            </span>
+                            {{ $label }}
+                        </a>
+                    @endforeach
+                @endif
             @endforeach
         </nav>
         <div class="sidebar-bottom">

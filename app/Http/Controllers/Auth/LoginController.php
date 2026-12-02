@@ -5,27 +5,12 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use Illuminate\Foundation\Auth\AuthenticatesUsers;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 
 class LoginController extends Controller
 {
-    /*
-    |--------------------------------------------------------------------------
-    | Login Controller
-    |--------------------------------------------------------------------------
-    |
-    | This controller handles authenticating users for the application and
-    | redirecting them to your home screen. The controller uses a trait
-    | to conveniently provide its functionality to your applications.
-    |
-    */
-
     use AuthenticatesUsers;
 
-    /**
-     * Where to redirect users after login.
-     *
-     * @var string
-     */
     protected $redirectTo = '/home';
 
     public function username(): string
@@ -38,16 +23,37 @@ class LoginController extends Controller
         $username = trim((string) $request->input('username'));
 
         return [
-            'email' => strtolower($username) === 'admin' ? 'admin@parqueo.demo' : $username,
+            'email' => strtolower($username) === 'admin'
+                ? 'admin@parqueo.demo'
+                : strtolower($username),
             'password' => $request->input('password'),
+            'estado' => true,
         ];
     }
 
-    /**
-     * Create a new controller instance.
-     *
-     * @return void
-     */
+    protected function sendFailedLoginResponse(Request $request)
+    {
+        return redirect()
+            ->back()
+            ->withInput($request->only('username'))
+            ->withErrors([
+                'username' => 'Credenciales incorrectas o usuario inactivo.',
+            ]);
+    }
+
+    protected function authenticated(Request $request, $user)
+    {
+        if (!$user->estado) {
+            Auth::logout();
+
+            return redirect()
+                ->route('login')
+                ->withErrors([
+                    'username' => 'Tu usuario está inactivo. Contacta al administrador.',
+                ]);
+        }
+    }
+
     public function __construct()
     {
         $this->middleware('guest')->except('logout');

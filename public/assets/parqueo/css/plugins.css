@@ -42,3 +42,86 @@ table.dataTable tbody tr > .dt-empty { text-align: center; padding: 30px 12px; c
 .swal2-popup { font-family: 'DM Sans', Arial, sans-serif; border-radius: 12px; }
 .swal2-confirm { background-color: var(--green) !important; }
 @media (max-width: 650px) { .tabs .tab .fas { display: none; } }
+
+
+/* Formulario de usuarios */
+#modal .modal-dialog {
+    max-width: 650px;
+}
+
+#modal .modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 20px 24px;
+}
+
+#modal .modal-header h2 {
+    margin: 0;
+    font-size: 20px;
+}
+
+#modal .modal-body {
+    padding: 24px;
+}
+
+#modal .form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+}
+
+#modal .form-grid > div {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+#modal .form-grid label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+}
+
+#modal .form-grid .input {
+    width: 100%;
+    min-height: 40px;
+    padding: 9px 12px;
+    border: 1px solid #dfe4e9;
+    border-radius: 6px;
+    background: #fff;
+    color: var(--ink);
+    font: inherit;
+    box-sizing: border-box;
+}
+
+#modal .form-grid .input:focus {
+    outline: none;
+    border-color: var(--green);
+    box-shadow: 0 0 0 3px #1987541a;
+}
+
+#modal .form-grid small {
+    font-size: 11px;
+    color: var(--muted);
+}
+
+#modal .modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 16px 24px;
+    border-top: 1px solid var(--line);
+}
+
+@media (max-width: 600px) {
+    #modal .form-grid {
+        grid-template-columns: 1fr;
+    }
+}
+#modal .form-grid small {
+    display: block;
+    font-size: 11px;
+    color: #7b8794;
+    margin-top: 2px;
+}

@@ -19,6 +19,7 @@ return [
             'roles' => 'Roles y permisos',
             'reportes' => 'Reportes',
             'configuracion' => 'Configuración',
+            'configuracion-cobro' => 'Configuración de cobro',
         ],
     ],
 
@@ -35,6 +36,7 @@ return [
         'roles' => 'gestionar_roles',
         'reportes' => 'consultar_reportes',
         'configuracion' => 'gestionar_configuracion',
+        'configuracion-cobro' => 'gestionar_configuracion',
     ],
 
     'icons' => [
@@ -50,5 +52,6 @@ return [
         'roles' => 'shield',
         'reportes' => 'chart',
         'configuracion' => 'settings',
+        'configuracion-cobro' => 'settings',
     ],
 ];

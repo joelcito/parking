@@ -14,8 +14,13 @@
 @endsection
 
 @push('scripts')
+    @if (($module ?? '') !== 'pisos')
     <script src="{{ asset('assets/parqueo/js/demo.js') }}"></script>
+    @endif
+
+    @if (($module ?? '') === 'pisos')
+        <script src="{{ asset('assets/parqueo/js/pisos.js') }}"></script>
+        <script src="{{ asset('assets/parqueo/js/espacios.js') }}"></script>
+    @endif
 @endpush
-
-
 

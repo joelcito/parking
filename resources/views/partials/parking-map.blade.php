@@ -1,104 +1,445 @@
-    <div class="card-body">
-        <div class="floor-tabs">
-            <button class="floor-tab active" data-floor="1">Piso 1<small>20/24</small>
-            </button>
-            <button class="floor-tab " data-floor="2">Piso 2<small>22/24</small>
-            </button>
-            <button class="floor-tab " data-floor="3">Piso 3<small>21/24</small>
-            </button>
-        </div>
-        <div class="map-summary">
-            <span>Distribución de espacios</span>
-            <strong>20 lugares disponibles</strong>
-        </div>
-        <div class="parking-map">
-            <div class="parking-row">
-                <button class="space  " data-space="1"  aria-label="Lugar 1, disponible">@include('partials.icon', ['name' => 'car'])
-                    <span>01</span>
-                </button>
-                <button class="space  " data-space="2"  aria-label="Lugar 2, disponible">@include('partials.icon', ['name' => 'car'])
-                    <span>02</span>
-                </button>
-                <button class="space occupied " data-space="3" disabled aria-label="Lugar 3, ocupado">@include('partials.icon', ['name' => 'car'])
-                    <span>03</span>
-                </button>
-                <button class="space occupied " data-space="4" disabled aria-label="Lugar 4, ocupado">@include('partials.icon', ['name' => 'car'])
-                    <span>04</span>
-                </button>
-                <button class="space  " data-space="5"  aria-label="Lugar 5, disponible">@include('partials.icon', ['name' => 'car'])
-                    <span>05</span>
-                </button>
-                <button class="space reserved " data-space="6" disabled aria-label="Lugar 6, reservado">@include('partials.icon', ['name' => 'shield'])
-                    <span>06</span>
-                </button>
-                <button class="space  " data-space="7"  aria-label="Lugar 7, disponible">@include('partials.icon', ['name' => 'car'])
-                    <span>07</span>
-                </button>
-                <button class="space  " data-space="8"  aria-label="Lugar 8, disponible">@include('partials.icon', ['name' => 'car'])
-                    <span>08</span>
-                </button>
-                <button class="space  " data-space="9"  aria-label="Lugar 9, disponible">@include('partials.icon', ['name' => 'car'])
-                    <span>09</span>
-                </button>
-                <button class="space occupied " data-space="10" disabled aria-label="Lugar 10, ocupado">@include('partials.icon', ['name' => 'car'])
-                    <span>10</span>
-                </button>
-                <button class="space  " data-space="11"  aria-label="Lugar 11, disponible">@include('partials.icon', ['name' => 'car'])
-                    <span>11</span>
-                </button>
-                <button class="space  " data-space="12"  aria-label="Lugar 12, disponible">@include('partials.icon', ['name' => 'car'])
-                    <span>12</span>
-                </button>
+<div class="card-body parking-container">
+    
+
+    @forelse ($pisos as $piso)
+        @php
+            $disponibles = $piso->espacios->where('estado', 'disponible')->count();
+            $ocupados = $piso->espacios->where('estado', 'ocupado')->count();
+            $registrados = $piso->espacios->count();
+            $restantes = max(0, $piso->capacidad - $registrados);
+        @endphp
+
+        <section class="floor-section mb-4">
+            <!-- Floor Header -->
+            <div class="floor-header">
+                <div class="floor-title-bar">
+                <div class="floor-title">
+                    <div class="floor-heading">
+                        <div class="floor-title-with-status">
+                            <h3>{{ $piso->nombre }}</h3>
+                            <span class="floor-status-badge {{ $piso->estado ? 'enabled' : 'disabled' }}">
+                                <i class="status-indicator"></i>
+                                {{ $piso->estado ? 'Habilitado' : 'Deshabilitado' }}
+                            </span>
+                        </div>
+                    </div>
+
+                    <p class="mb-2 text-muted">
+                        <strong>{{ $registrados }}</strong> de
+                        <strong>{{ $piso->capacidad }}</strong> espacios registrados
+                    </p>
+
+                    <button
+                        type="button"
+                        class="button secondary"
+                        data-action="edit-floor"
+                        data-piso-id="{{ $piso->id }}"
+                        data-piso-nombre="{{ $piso->nombre }}"
+                        data-piso-capacidad="{{ $piso->capacidad }}"
+                        data-piso-estado="{{ (int) $piso->estado }}"
+                    >
+                        Editar piso
+                    </button>
+                </div>
+
+                @if ($piso->estado && $restantes > 0)
+                    <button
+                        type="button"
+                        class="button primary"
+                        data-action="new-space"
+                        data-piso-id="{{ $piso->id }}"
+                        data-piso-nombre="{{ $piso->nombre }}"
+                    >
+                        + Registrar espacio
+                    </button>
+                @endif
             </div>
-            <div class="driveway">ENTRADA &nbsp; · · · · · &nbsp; CIRCULACIÓN &nbsp; · · · · · &nbsp; SALIDA</div>
-            <div class="parking-row">
-                <button class="space  " data-space="13"  aria-label="Lugar 13, disponible">@include('partials.icon', ['name' => 'car'])
-                    <span>13</span>
-                </button>
-                <button class="space  " data-space="14"  aria-label="Lugar 14, disponible">@include('partials.icon', ['name' => 'car'])
-                    <span>14</span>
-                </button>
-                <button class="space  " data-space="15"  aria-label="Lugar 15, disponible">@include('partials.icon', ['name' => 'car'])
-                    <span>15</span>
-                </button>
-                <button class="space  " data-space="16"  aria-label="Lugar 16, disponible">@include('partials.icon', ['name' => 'car'])
-                    <span>16</span>
-                </button>
-                <button class="space  " data-space="17"  aria-label="Lugar 17, disponible">@include('partials.icon', ['name' => 'car'])
-                    <span>17</span>
-                </button>
-                <button class="space  " data-space="18"  aria-label="Lugar 18, disponible">@include('partials.icon', ['name' => 'car'])
-                    <span>18</span>
-                </button>
-                <button class="space  " data-space="19"  aria-label="Lugar 19, disponible">@include('partials.icon', ['name' => 'car'])
-                    <span>19</span>
-                </button>
-                <button class="space  " data-space="20"  aria-label="Lugar 20, disponible">@include('partials.icon', ['name' => 'car'])
-                    <span>20</span>
-                </button>
-                <button class="space  " data-space="21"  aria-label="Lugar 21, disponible">@include('partials.icon', ['name' => 'car'])
-                    <span>21</span>
-                </button>
-                <button class="space  " data-space="22"  aria-label="Lugar 22, disponible">@include('partials.icon', ['name' => 'car'])
-                    <span>22</span>
-                </button>
-                <button class="space  " data-space="23"  aria-label="Lugar 23, disponible">@include('partials.icon', ['name' => 'car'])
-                    <span>23</span>
-                </button>
-                <button class="space  " data-space="24"  aria-label="Lugar 24, disponible">@include('partials.icon', ['name' => 'car'])
-                    <span>24</span>
-                </button>
+
+                <!-- Summary Stats -->
+                <div class="floor-stats">
+                    <div class="stat-box available">
+                        <span class="stat-number">{{ $disponibles }}</span>
+                        <span class="stat-label">disponibles</span>
+                    </div>
+                    <div class="stat-box occupied">
+                        <span class="stat-number">{{ $ocupados }}</span>
+                        <span class="stat-label">ocupados</span>
+                    </div>
+                    <div class="stat-box pending">
+                        <span class="stat-number">{{ $restantes }}</span>
+                        <span class="stat-label">por registrar</span>
+                    </div>
+                </div>
             </div>
+
+            <!-- Parking Spaces Grid -->
+            <div class="parking-map">
+                @forelse ($piso->espacios as $espacio)
+                    @php
+                        $clase = match ($espacio->estado) {
+                            'ocupado' => 'occupied',
+                            'mantenimiento', 'inactivo' => 'reserved',
+                            default => 'available',
+                        };
+                    @endphp
+
+                    <button
+                    type="button"
+                    class="space {{ $clase }}"
+                    data-action="edit-space"
+                    data-espacio-id="{{ $espacio->id }}"
+                    data-espacio-codigo="{{ $espacio->codigo }}"
+                    data-espacio-estado="{{ $espacio->estado }}"
+                    data-espacio-tipo="{{ $espacio->tipo }}"
+                    data-piso-nombre="{{ $piso->nombre }}"
+                    title="{{ $espacio->codigo }} - {{ ucfirst($espacio->estado) }}"
+                >
+                    @include('partials.icon', [
+                        'name' => $espacio->tipo === 'motocicleta' ? 'bike' : 'car'
+                    ])
+                    <span>{{ $espacio->codigo }}</span>
+                </button>
+                @empty
+                    <div class="empty-floor">
+                        <p class="mb-0 text-muted">Este piso todavía no tiene espacios registrados.</p>
+                    </div>
+                @endforelse
+            </div>
+        </section>
+    @empty
+        <div class="alert alert-info">
+            <i class="bi bi-info-circle"></i> No hay pisos habilitados registrados.
         </div>
-        <div class="map-legend">
-            <span>
-                <i class="legend-swatch">
-            </i>Disponible</span>
-            <span>
-                <i class="legend-swatch occupied">
-            </i>Ocupado</span>
-            <span>
-                <i class="legend-swatch reserved">
-            </i>Reservado</span>
-        </div>
+    @endforelse
+
+    <!-- Legend -->
+    <div class="parking-legend">
+        <span class="legend-item">
+            <span class="legend-swatch available"></span>
+            Disponible
+        </span>
+        <span class="legend-item">
+            <span class="legend-swatch occupied"></span>
+            Ocupado
+        </span>
+        <span class="legend-item">
+            <span class="legend-swatch reserved"></span>
+            Mantenimiento / Inactivo
+        </span>
     </div>
+</>
+
+<style>
+    .parking-container {
+        background: #f8f9fa;
+        padding: 2rem;
+        border-radius: 8px;
+    }
+
+    .parking-header {
+        text-align: center;
+        border-bottom: 2px solid #dee2e6;
+        padding-bottom: 1.5rem;
+    }
+
+    .parking-header h2 {
+        color: #2c3e50;
+        font-weight: 700;
+        font-size: 1.75rem;
+    }
+
+    .floor-section {
+        background: white;
+        border: 1px solid #dee2e6;
+        border-radius: 8px;
+        padding: 1.5rem;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    }
+
+    .floor-header {
+        margin-bottom: 1.5rem;
+    }
+
+    .floor-title-bar {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 1rem;
+        margin-bottom: 1rem;
+    }
+
+    .floor-title h3 {
+        color: #2c3e50;
+        font-weight: 600;
+        font-size: 1.5rem;
+        margin: 0;
+    }
+
+    .floor-title-with-status {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        flex-wrap: wrap;
+    }
+
+    .floor-status-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.5rem 1rem;
+        border-radius: 20px;
+        font-size: 0.875rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        white-space: nowrap;
+    }
+
+    .floor-status-badge.enabled {
+        background: #d4edda;
+        color: #155724;
+        border: 1px solid #28a745;
+    }
+
+    .floor-status-badge.disabled {
+        background: #f8d7da;
+        color: #721c24;
+        border: 1px solid #dc3545;
+    }
+
+    .status-indicator {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        animation: pulse 2s infinite;
+    }
+
+    .floor-status-badge.enabled .status-indicator {
+        background: #28a745;
+        box-shadow: 0 0 10px rgba(40, 167, 69, 0.6);
+    }
+
+    .floor-status-badge.disabled .status-indicator {
+        background: #dc3545;
+        box-shadow: 0 0 10px rgba(220, 53, 69, 0.3);
+    }
+
+    @keyframes pulse {
+        0%, 100% {
+            opacity: 1;
+        }
+        50% {
+            opacity: 0.6;
+        }
+    }
+
+    .floor-stats {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+        gap: 1rem;
+        padding-top: 1rem;
+        border-top: 1px solid #dee2e6;
+    }
+
+    .stat-box {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 1rem;
+        border-radius: 6px;
+        text-align: center;
+        font-weight: 600;
+    }
+
+    .stat-box.available {
+        background: #d4edda;
+        color: #155724;
+    }
+
+    .stat-box.occupied {
+        background: #f8d7da;
+        color: #721c24;
+    }
+
+    .stat-box.pending {
+        background: #fff3cd;
+        color: #856404;
+    }
+
+    .stat-number {
+        font-size: 1.75rem;
+        font-weight: 700;
+        line-height: 1;
+        margin-bottom: 0.5rem;
+    }
+
+    .stat-label {
+        font-size: 0.875rem;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        opacity: 0.85;
+    }
+
+    .parking-map {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+        gap: 1rem;
+        margin-top: 1.5rem;
+        min-height: 120px;
+        padding: 1rem;
+        background: #fafbfc;
+        border-radius: 6px;
+    }
+
+    .space {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0.5rem;
+        padding: 1rem;
+        border: 2px solid #dee2e6;
+        border-radius: 6px;
+        cursor: pointer;
+        transition: all 0.3s ease;
+        font-weight: 600;
+        font-size: 0.95rem;
+    }
+
+    .space.available {
+        background: #d4edda;
+        border-color: #28a745;
+        color: #155724;
+    }
+
+    .space.available:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 8px rgba(40, 167, 69, 0.2);
+    }
+
+    .space.occupied {
+        background: #f8d7da;
+        border-color: #dc3545;
+        color: #721c24;
+        cursor: not-allowed;
+    }
+
+    .space.reserved {
+        background: #fff3cd;
+        border-color: #ffc107;
+        color: #856404;
+        cursor: not-allowed;
+    }
+
+    .space svg {
+        width: 24px;
+        height: 24px;
+        opacity: 0.8;
+    }
+
+    .space-code {
+        font-size: 0.85rem;
+        font-weight: 700;
+        text-transform: uppercase;
+    }
+
+    .empty-floor {
+        grid-column: 1 / -1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 120px;
+        background: #f8f9fa;
+        border-radius: 6px;
+        border: 2px dashed #dee2e6;
+    }
+
+    .parking-legend {
+        display: flex;
+        justify-content: center;
+        gap: 2rem;
+        margin-top: 2rem;
+        padding-top: 1.5rem;
+        border-top: 2px solid #dee2e6;
+        flex-wrap: wrap;
+    }
+
+    .legend-item {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        font-weight: 500;
+        color: #495057;
+    }
+
+    .legend-swatch {
+        display: inline-block;
+        width: 20px;
+        height: 20px;
+        border-radius: 4px;
+        border: 2px solid #dee2e6;
+    }
+
+    .legend-swatch.available {
+        background: #28a745;
+        border-color: #28a745;
+    }
+
+    .legend-swatch.occupied {
+        background: #dc3545;
+        border-color: #dc3545;
+    }
+
+    .legend-swatch.reserved {
+        background: #ffc107;
+        border-color: #ffc107;
+    }
+
+    @media (max-width: 768px) {
+        .parking-container {
+            padding: 1rem;
+        }
+
+        .floor-title-bar {
+            flex-direction: column;
+        }
+
+        .btn-sm {
+            align-self: flex-start;
+        }
+
+        .parking-map {
+            grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
+            gap: 0.75rem;
+            padding: 0.75rem;
+        }
+
+        .floor-stats {
+            grid-template-columns: 1fr 1fr 1fr;
+        }
+
+        .stat-number {
+            font-size: 1.5rem;
+        }
+
+        .parking-legend {
+            gap: 1rem;
+        }
+    }
+
+    @media (max-width: 480px) {
+        .parking-map {
+            grid-template-columns: repeat(auto-fill, minmax(75px, 1fr));
+        }
+
+        .floor-stats {
+            grid-template-columns: 1fr;
+        }
+
+        .parking-legend {
+            flex-direction: column;
+            gap: 0.75rem;
+        }
+    }
+</style>

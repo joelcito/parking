@@ -5,3 +5,226 @@
 .sidebar{overflow-y:auto}
 #navigation{flex-shrink:0}
 @media(max-width:650px){.sidebar{overflow:visible}}
+
+
+/* Mapa real de espacios por piso */
+.parking-map .parking-row {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(70px, 1fr));
+    gap: 10px;
+}
+
+@media (max-width: 650px) {
+    .parking-map .parking-row {
+        grid-template-columns: repeat(3, minmax(70px, 1fr));
+    }
+}
+
+/* Leyenda del mapa de estacionamiento */
+.parking-legend {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 22px;
+    margin-top: 20px;
+    padding: 14px 16px;
+    background: #fafbfc;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+}
+
+.parking-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: #687586;
+    font-size: 11px;
+}
+
+.parking-legend .legend-swatch {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    display: inline-block;
+}
+
+.parking-legend .legend-swatch.available {
+    background: #eff7f1;
+    border: 1px solid #cfe4d5;
+}
+
+.parking-legend .legend-swatch.occupied {
+    background: #edf0f4;
+    border: 1px solid #dfe4eb;
+}
+
+.parking-legend .legend-swatch.reserved {
+    background: #fcf5e8;
+    border: 1px solid #efdfbc;
+}
+
+
+.floor-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 18px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+}
+
+.floor-info h3 {
+    margin: 0;
+    font: 700 16px Manrope, Arial;
+}
+
+.floor-info p {
+    margin: 5px 0 0;
+    color: var(--muted);
+    font-size: 11px;
+}
+
+.floor-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 14px;
+    flex-wrap: wrap;
+}
+
+.floor-summary {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+}
+
+.floor-status {
+    padding: 6px 9px;
+    border-radius: 5px;
+    font-size: 10px;
+    font-weight: 600;
+}
+
+.floor-status.available {
+    background: #e9f4ef;
+    color: #208468;
+}
+
+.floor-status.occupied {
+    background: #edf0f4;
+    color: #687586;
+}
+
+.floor-status.pending {
+    background: #fff5e6;
+    color: #bd8b3e;
+}
+
+@media (max-width: 650px) {
+    .floor-actions {
+        justify-content: flex-start;
+        width: 100%;
+    }
+}
+
+.floor-header {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-bottom: 18px;
+}
+
+.floor-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.floor-info h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+}
+
+.floor-info p {
+    margin: 5px 0 0;
+    color: var(--muted);
+    font-size: 11px;
+}
+
+.floor-summary {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 9px;
+    margin: 0;
+}
+
+.floor-status {
+    padding: 7px 11px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.floor-status.available {
+    background: #e9f4ef;
+    color: #208468;
+}
+
+.floor-status.occupied {
+    background: #edf0f4;
+    color: #687586;
+}
+
+.floor-status.pending {
+    background: #fff5e6;
+    color: #bd8b3e;
+}
+
+@media (max-width: 500px) {
+    .floor-top {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+}
+
+.floor-status {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 600;
+    margin-top: 5px;
+}
+
+.floor-status.active {
+    color: #18794e;
+    background: #e8f5ee;
+}
+
+.floor-status.inactive {
+    color: #667085;
+    background: #eef0f3;
+}
+
+.floor-card.disabled {
+    opacity: .65;
+    background: #f8f9fa;
+}
+
+.floor-heading {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.floor-heading h3 {
+    margin: 0;
+}

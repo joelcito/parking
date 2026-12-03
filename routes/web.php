@@ -6,6 +6,9 @@ use App\Http\Controllers\RolController;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\TarifarioController;
+use App\Http\Controllers\ConfiguracionCobroController;
+use App\Http\Controllers\PisoController;
+use App\Http\Controllers\EspacioController;
 
 Auth::routes([
     'register' => false,
@@ -21,46 +24,72 @@ Route::middleware('auth')->group(function (): void {
 
     // Usuarios
     Route::middleware('permiso:gestionar_usuarios')->group(function () {
-        Route::get('/parqueo/usuarios', [UsuarioController::class, 'index'])
-            ->name('usuarios.index');
-
-        Route::resource('usuarios', UsuarioController::class)
-            ->except(['index', 'create', 'show', 'edit']);
+        Route::get('/parqueo/usuarios', [UsuarioController::class, 'index'])->name('usuarios.index');
+        Route::resource('usuarios', UsuarioController::class)->except(['index', 'create', 'show', 'edit']);
     });
 
     // Roles y permisos
     Route::middleware('permiso:gestionar_roles')->group(function () {
-        Route::get('/parqueo/roles', [RolController::class, 'index'])
-            ->name('roles.index');
+        Route::get('/parqueo/roles', [RolController::class, 'index'])->name('roles.index');
+        Route::get('/parqueo/roles/{rol}/permisos', [RolController::class, 'permisos'])->name('roles.permisos');
+        Route::put('/parqueo/roles/{rol}/permisos', [RolController::class, 'actualizarPermisos'])->name('roles.permisos.actualizar');
+    });
 
-        Route::get('/parqueo/roles/{rol}/permisos', [RolController::class, 'permisos'])
-            ->name('roles.permisos');
-
-        Route::put('/parqueo/roles/{rol}/permisos', [RolController::class, 'actualizarPermisos'])
-            ->name('roles.permisos.actualizar');
+    Route::middleware('permiso:gestionar_configuracion')->prefix('parqueo/configuracion-cobro') ->name('configuracion-cobro.')->group(function () {
+        Route::get('/datos', [ConfiguracionCobroController::class, 'index'])->name('index');
+        Route::get('/{tipo}', [ConfiguracionCobroController::class, 'show'])->name('show');
+        Route::post('/', [ConfiguracionCobroController::class, 'store'])->name('store');
     });
 
     // Tarifario
-        Route::middleware('permiso:gestionar_tarifas')
-            ->prefix('parqueo/tarifario')
-            ->name('tarifario.')
-            ->group(function () {
+    Route::middleware('permiso:gestionar_tarifas')->prefix('parqueo/tarifario')->name('tarifario.')->group(function () {
 
-                Route::get('/datos', [TarifarioController::class, 'index'])->name('index');
+            Route::get('/datos', [TarifarioController::class, 'index'])->name('index');
+            // Rutas específicas primero
+            Route::get('/eliminadas', [TarifarioController::class, 'eliminadas'])->name('eliminadas');
+            Route::post('/calcular', [TarifarioController::class, 'calcular'])->name('calcular');
+            Route::post('/{id}/restaurar', [TarifarioController::class, 'restaurar'])->name('restaurar');
+            // Rutas dinámicas después
+            Route::post('/', [TarifarioController::class, 'store'])->name('store');
+            Route::get('/{tarifario}', [TarifarioController::class, 'show'])->name('show');
+            Route::put('/{tarifario}', [TarifarioController::class, 'update'])->name('update');
+            Route::delete('/{tarifario}', [TarifarioController::class, 'destroy'])->name('destroy');
 
-                // Rutas específicas primero
-                Route::get('/eliminadas', [TarifarioController::class, 'eliminadas'])->name('eliminadas');
-                Route::post('/calcular', [TarifarioController::class, 'calcular'])->name('calcular');
-                Route::post('/{id}/restaurar', [TarifarioController::class, 'restaurar'])->name('restaurar');
 
-                // Rutas dinámicas después
-                Route::post('/', [TarifarioController::class, 'store'])->name('store');
-                Route::get('/{tarifario}', [TarifarioController::class, 'show'])->name('show');
-                Route::put('/{tarifario}', [TarifarioController::class, 'update'])->name('update');
-                Route::delete('/{tarifario}', [TarifarioController::class, 'destroy'])->name('destroy');
-            });
+            
+        });
 
     // Módulos generales
-    Route::get('/parqueo/{module?}', [ParkingController::class, 'index'])
-        ->name('parking.index');
+    Route::get('/parqueo/{module?}', [ParkingController::class, 'index'])->name('parking.index');
+
+
+
+    // Pisos y espacios
+    
+    // Pisos y espacios
+    Route::prefix('parqueo')->middleware('permiso:gestionar_pisos')->group(function () {
+        Route::prefix('pisos')->name('pisos.')->group(function () {
+            Route::get('/datos', [PisoController::class, 'index'])->name('index');
+            Route::get('/eliminadas', [PisoController::class, 'eliminadas'])->name('eliminadas');
+            Route::post('/{id}/restaurar', [PisoController::class, 'restaurar'])->name('restaurar');
+            Route::post('/', [PisoController::class, 'store'])->name('store');
+            Route::get('/{piso}', [PisoController::class, 'show'])->name('show');
+            Route::put('/{piso}', [PisoController::class, 'update'])->name('update');
+            Route::delete('/{piso}', [PisoController::class, 'destroy'])->name('destroy');
+        });
+
+        Route::prefix('espacios')->name('espacios.')->group(function () {
+            Route::get('/datos', [EspacioController::class, 'index'])->name('index');
+            Route::get('/eliminadas', [EspacioController::class, 'eliminadas'])->name('eliminadas');
+            Route::post('/{id}/restaurar', [EspacioController::class, 'restaurar'])->name('restaurar');
+            Route::post('/', [EspacioController::class, 'store'])->name('store');
+            Route::get('/{espacio}', [EspacioController::class, 'show'])->name('show');
+            Route::put('/{espacio}', [EspacioController::class, 'update'])->name('update');
+            Route::patch('/{espacio}/estado', [EspacioController::class, 'cambiarEstado'])->name('estado');
+            Route::delete('/{espacio}', [EspacioController::class, 'destroy'])->name('destroy');
+        });
+    });
+
+
+
 });

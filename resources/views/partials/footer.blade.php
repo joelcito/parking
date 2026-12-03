@@ -1,4 +1,3 @@
     <footer>
-        Parqueo Central <span>Prototipo visual · Operaciones simuladas</span>
-        <span class="footer-right">Todos los importes son de ejemplo · USD</span>
+        Desarrollado por <a href="http://infinitassoluciones.net" target="_blank" class="text-gray-800 text-hover-primary">Infinitas Soluciones</a>
     </footer>

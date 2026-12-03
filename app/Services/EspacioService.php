@@ -98,16 +98,20 @@ class EspacioService
     });
 }
 
-   public function cambiarEstado(Espacio $espacio, string $nuevoEstado, int $usuarioModificadorId): Espacio
-{
+   public function cambiarEstado(
+    Espacio $espacio,
+    string $nuevoEstado,
+    int $usuarioModificadorId
+): Espacio {
     return DB::transaction(function () use ($espacio, $nuevoEstado, $usuarioModificadorId) {
+
         $espacio = Espacio::lockForUpdate()->find($espacio->id);
 
         if (!$espacio) {
             throw new \Exception('El espacio no existe.');
         }
 
-        if (!in_array($nuevoEstado, ['disponible', 'ocupado'], true)) {
+        if (!in_array($nuevoEstado, ['disponible', 'mantenimiento', 'inactivo'], true)) {
             throw new \Exception('El estado solicitado no es válido.');
         }
 
@@ -115,24 +119,18 @@ class EspacioService
             throw new \Exception('El espacio ya tiene ese estado.');
         }
 
-        if ($nuevoEstado === 'disponible') {
-            if ($this->tieneAsignacionActiva($espacio->id)) {
-                throw new \Exception('No se puede liberar un espacio que tiene una asignación activa.');
-            }
-
-            if ($espacio->recepciones()->where('estado', 'activo')->exists()) {
-                throw new \Exception('No se puede liberar un espacio que tiene una recepción activa.');
-            }
+        // No permitir modificar espacios con asignaciones activas.
+        if ($this->tieneAsignacionActiva($espacio->id)) {
+            throw new \Exception(
+                'No se puede modificar un espacio que tiene una asignación activa.'
+            );
         }
 
-        if ($nuevoEstado === 'ocupado') {
-            if ($this->tieneAsignacionActiva($espacio->id)) {
-                throw new \Exception('El espacio tiene una asignación activa.');
-            }
-
-            if ($espacio->recepciones()->where('estado', 'activo')->exists()) {
-                throw new \Exception('El espacio tiene una recepción activa.');
-            }
+        // No permitir modificar espacios con vehículos estacionados.
+        if ($espacio->recepciones()->where('estado', 'activo')->exists()) {
+            throw new \Exception(
+                'No se puede modificar un espacio que tiene una recepción activa.'
+            );
         }
 
         $espacio->estado = $nuevoEstado;

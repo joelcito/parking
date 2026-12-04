@@ -442,4 +442,341 @@
             gap: 0.75rem;
         }
     }
+
+
+/* Diseño compacto de cada piso */
+.floor-section {
+    width: 100%;
+    padding: 1rem;
+}
+
+.floor-header {
+    display: grid;
+    grid-template-columns: minmax(220px, 1fr) minmax(280px, 420px);
+    align-items: center;
+    gap: 1.5rem;
+    margin-bottom: 1rem;
+}
+
+.floor-title-bar {
+    margin-bottom: 0;
+    align-items: flex-start;
+    gap: 1rem;
+}
+
+.floor-title {
+    min-width: 0;
+}
+
+.floor-title h3 {
+    font-size: 1.25rem;
+}
+
+.floor-title-with-status {
+    gap: 0.65rem;
+}
+
+.floor-status-badge {
+    padding: 0.35rem 0.75rem;
+    font-size: 0.75rem;
+}
+
+.floor-title .button {
+    margin-top: 0.5rem;
+}
+
+.floor-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.6rem;
+    padding-top: 0;
+    border-top: 0;
+}
+
+.stat-box {
+    padding: 0.75rem 0.5rem;
+}
+
+.stat-number {
+    font-size: 1.4rem;
+    margin-bottom: 0.25rem;
+}
+
+.stat-label {
+    font-size: 0.7rem;
+}
+
+.parking-map {
+    margin-top: 0.75rem;
+    min-height: auto;
+    padding: 0.75rem;
+    grid-template-columns: repeat(auto-fill, minmax(90px, 110px));
+    justify-content: start;
+    gap: 0.75rem;
+}
+
+.space {
+    min-height: 80px;
+    padding: 0.65rem;
+}
+
+@media (max-width: 768px) {
+    .floor-header {
+        grid-template-columns: 1fr;
+        gap: 0.75rem;
+    }
+
+    .floor-stats {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .floor-title-bar {
+        flex-wrap: wrap;
+    }
+}
+
+@media (max-width: 480px) {
+    .floor-section {
+        padding: 0.75rem;
+    }
+
+    .floor-stats {
+        gap: 0.4rem;
+    }
+
+    .stat-box {
+        padding: 0.6rem 0.3rem;
+    }
+
+    .stat-label {
+        font-size: 0.65rem;
+    }
+}
+
+
+/* Encabezado ordenado de cada piso */
+.floor-section {
+    padding: 1.25rem;
+    margin-bottom: 1rem;
+}
+
+.floor-header {
+    display: grid;
+    grid-template-columns: minmax(250px, 1fr) minmax(340px, 440px);
+    align-items: center;
+    gap: 1.5rem;
+    margin-bottom: 1rem;
+}
+
+.floor-title-bar {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: start;
+    justify-items: start;
+    align-items: center;
+    gap: 0.65rem 0.75rem;
+    margin: 0;
+}
+
+.floor-title {
+    display: contents;
+}
+
+.floor-title-with-status {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+    gap: 0.75rem;
+}
+
+.floor-title h3 {
+    font-size: 1.25rem;
+}
+
+.floor-title p {
+    grid-column: 1 / -1;
+    margin: 0 !important;
+}
+
+.floor-title .button,
+.floor-title-bar > .button {
+    margin: 0;
+    min-height: 38px;
+    white-space: nowrap;
+}
+
+.floor-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.6rem;
+    padding: 0;
+    border: 0;
+    margin: 0;
+}
+
+.stat-box {
+    min-width: 0;
+    padding: 0.85rem 0.4rem;
+}
+
+.stat-number {
+    font-size: 1.4rem;
+    margin-bottom: 0.3rem;
+}
+
+.stat-label {
+    font-size: 0.7rem;
+}
+
+.parking-map {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(95px, 105px));
+    justify-content: start;
+    align-items: start;
+    gap: 0.75rem;
+    width: 100%;
+    min-height: 0;
+    padding: 0.85rem;
+    margin-top: 0.75rem;
+}
+
+.space {
+    width: 100%;
+    min-height: 82px;
+    padding: 0.65rem;
+    box-sizing: border-box;
+}
+
+/* Adaptación para pantallas pequeñas */
+@media (max-width: 850px) {
+    .floor-header {
+        grid-template-columns: 1fr;
+        gap: 1rem;
+    }
+
+    .floor-stats {
+        max-width: 500px;
+        width: 100%;
+    }
+}
+
+@media (max-width: 480px) {
+    .floor-title-bar {
+        grid-template-columns: 1fr;
+    }
+
+    .floor-title-with-status,
+    .floor-title p {
+        grid-column: 1;
+    }
+
+    .floor-stats {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.35rem;
+    }
+
+    .stat-label {
+        font-size: 0.6rem;
+    }
+
+    .parking-map {
+        grid-template-columns: repeat(auto-fill, minmax(75px, 1fr));
+    }
+}
+
+
+
+/* Mapa de disponibilidad en recepción */
+#reception-parking-map {
+    display: block;
+    width: 100%;
+}
+
+#reception-parking-map .floor-section {
+    width: 100%;
+    padding: 1rem;
+    margin-bottom: 1rem;
+    background: #fff;
+    border: 1px solid #dee2e6;
+    border-radius: 8px;
+}
+
+#reception-parking-map .floor-header {
+    display: grid;
+    grid-template-columns: minmax(180px, 1fr) minmax(180px, 300px);
+    align-items: center;
+    gap: 1rem;
+    margin-bottom: 1rem;
+}
+
+#reception-parking-map .floor-title {
+    text-align: left;
+}
+
+#reception-parking-map .floor-title h3 {
+    margin: 0 0 0.5rem;
+    font-size: 1.25rem;
+}
+
+#reception-parking-map .floor-title-with-status {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+#reception-parking-map .floor-stats {
+    display: grid;
+    grid-template-columns: 1fr;
+    padding: 0;
+    border: 0;
+}
+
+#reception-parking-map .stat-box {
+    padding: 0.65rem;
+}
+
+#reception-parking-map .parking-map {
+    display: grid !important;
+    grid-template-columns: repeat(auto-fill, minmax(90px, 105px)) !important;
+    justify-content: start !important;
+    align-items: start;
+    gap: 12px;
+    width: 100%;
+    min-height: 0;
+    padding: 12px;
+    background: #fafbfc;
+    border-radius: 6px;
+}
+
+#reception-parking-map .space {
+    display: flex;
+    width: 100%;
+    min-height: 80px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px;
+    box-sizing: border-box;
+}
+
+#reception-parking-map .space.selected {
+    background: #198754 !important;
+    border-color: #146c43 !important;
+    color: white !important;
+}
+
+@media (max-width: 600px) {
+    #reception-parking-map .floor-header {
+        grid-template-columns: 1fr;
+    }
+
+    #reception-parking-map .floor-stats {
+        grid-template-columns: 1fr;
+    }
+
+    #reception-parking-map .parking-map {
+        grid-template-columns: repeat(auto-fill, minmax(75px, 90px)) !important;
+    }
+}
+
+
 </style>

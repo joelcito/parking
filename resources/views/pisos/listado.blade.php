@@ -44,7 +44,6 @@
     </div>
 
     <section class="card">
-        
         <div class="card-header">
             <div class="card-title">Mapa de lugares</div>
             <span class="badge">Disponibilidad por piso</span>

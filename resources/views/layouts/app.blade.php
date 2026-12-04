@@ -14,13 +14,21 @@
 @endsection
 
 @push('scripts')
-    @if (($module ?? '') !== 'pisos')
-    <script src="{{ asset('assets/parqueo/js/demo.js') }}"></script>
+    @if (!in_array(($module ?? ''), ['pisos', 'recepcion', 'configuracion']))
+        <script src="{{ asset('assets/parqueo/js/demo.js') }}"></script>
     @endif
 
     @if (($module ?? '') === 'pisos')
         <script src="{{ asset('assets/parqueo/js/pisos.js') }}"></script>
         <script src="{{ asset('assets/parqueo/js/espacios.js') }}"></script>
+    @endif
+
+    @if (($module ?? '') === 'configuracion')
+    <script src="{{ asset('assets/parqueo/js/configuracion.js') }}"></script>
+    @endif
+
+    @if (($module ?? '') === 'recepcion')
+    <script src="{{ asset('assets/parqueo/js/recepcion.js') }}"></script>
     @endif
 @endpush
 

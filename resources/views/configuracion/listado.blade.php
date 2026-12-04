@@ -1,50 +1,103 @@
 @extends('layouts.app')
-@section('demo', 'true')
 
 @section('content')
-    @include('partials.page-heading', ['heading' => 'Configuración', 'description' => 'Información del establecimiento y preferencias de la demostración.'])
+    @include('partials.page-heading', [
+        'heading' => 'Configuración',
+        'description' => 'Administra la información general y los horarios de atención del parqueo.'
+    ])
+
     <section class="card">
         <div class="card-header">
-            <div class="card-title">Datos del parqueo</div>
+            <div class="card-title">Datos del establecimiento</div>
         </div>
+
         <form id="config-form" class="card-body">
+            @csrf
+
             <div class="form-row">
                 <div>
-                    <label for="business-name">Nombre comercial</label>
-                    <input id="business-name" class="input" value="Parqueo Central" required>
+                    <label for="nombre-comercial">Nombre comercial *</label>
+                    <input
+                        id="nombre-comercial"
+                        name="nombre_comercial"
+                        class="input"
+                        maxlength="150"
+                        placeholder="Ej. Parqueo Central"
+                        required
+                    >
                 </div>
+
                 <div>
-                    <label for="business-tax">Identificación fiscal</label>
-                    <input id="business-tax" class="input" value="J-00000000-0 (ejemplo)">
+                    <label for="identificacion-fiscal">Identificación fiscal (NIT)</label>
+                    <input
+                        id="identificacion-fiscal"
+                        name="identificacion_fiscal"
+                        class="input"
+                        maxlength="50"
+                        placeholder="Ingrese el NIT"
+                    >
                 </div>
             </div>
+
             <div class="form-row">
                 <div>
-                    <label for="business-address">Dirección</label>
-                    <input id="business-address" class="input" value="Sede principal · Caracas">
+                    <label for="direccion">Dirección</label>
+                    <input
+                        id="direccion"
+                        name="direccion"
+                        class="input"
+                        maxlength="255"
+                        placeholder="Dirección del establecimiento"
+                    >
                 </div>
+
                 <div>
-                    <label for="business-currency">Moneda</label>
-                    <select class="js-select2" id="business-currency">
-                        <option>USD · Dólar estadounidense</option>
+                    <label for="moneda">Moneda *</label>
+                    <select id="moneda" name="moneda" class="input" required>
+                        <option value="BOB">BOB - Boliviano (Bs)</option>
+                        <option value="USD">USD - Dólar estadounidense ($)</option>
+                        <option value="EUR">EUR - Euro (€)</option>
                     </select>
+                    <input type="hidden" id="simbolo-moneda" name="simbolo_moneda" value="Bs">
                 </div>
             </div>
+
             <div class="form-row">
                 <div>
-                    <label for="business-hours">Horario</label>
-                    <input id="business-hours" class="input" value="08:00 a 22:00">
+                    <label for="hora-apertura">Hora de apertura</label>
+                    <input
+                        type="time"
+                        id="hora-apertura"
+                        name="hora_apertura"
+                        class="input"
+                    >
                 </div>
+
                 <div>
-                    <label for="business-grace">Minutos de tolerancia</label>
-                    <input id="business-grace" class="input" type="number" min="0" value="10">
+                    <label for="hora-cierre">Hora de cierre</label>
+                    <input
+                        type="time"
+                        id="hora-cierre"
+                        name="hora_cierre"
+                        class="input"
+                    >
                 </div>
             </div>
-            <p class="notice">Formulario de muestra. Las preferencias no modifican otros módulos ni se guardan al recargar.</p>
-            <button class="button primary" type="submit">Guardar demostración</button>
+
+            <div class="mb-4">
+                <label for="estado">Estado del establecimiento</label>
+                <select id="estado" name="estado" class="input" required>
+                    <option value="1">Habilitado</option>
+                    <option value="0">Deshabilitado</option>
+                </select>
+            </div>
+
+            <div class="form-actions" style="display: flex; justify-content: flex-end; align-items: center; margin-top: 28px;">
+                <button class="button primary" type="submit">
+                    <i class="fas fa-save"></i>
+                    Guardar configuración
+                </button>
+            </div>
         </form>
     </section>
 @endsection
-
-
-

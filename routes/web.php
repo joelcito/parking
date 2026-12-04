@@ -9,6 +9,8 @@ use App\Http\Controllers\TarifarioController;
 use App\Http\Controllers\ConfiguracionCobroController;
 use App\Http\Controllers\PisoController;
 use App\Http\Controllers\EspacioController;
+use App\Http\Controllers\ConfiguracionParqueoController;
+use App\Http\Controllers\RecepcionController;
 
 Auth::routes([
     'register' => false,
@@ -90,6 +92,26 @@ Route::middleware('auth')->group(function (): void {
         });
     });
 
+
+    Route::prefix('parqueo/configuracion')
+            ->middleware('permiso:gestionar_configuracion')
+            ->name('configuracion.')
+            ->controller(ConfiguracionParqueoController::class)
+            ->group(function () {
+                Route::get('/datos', 'show')->name('show');
+                Route::put('/', 'update')->name('update');
+            });
+
+            // Recepción de vehículos
+    Route::prefix('parqueo/recepcion')
+        ->name('recepcion.')
+        ->controller(RecepcionController::class)
+        ->group(function () {
+            Route::get('/datos', 'index')->name('index');
+            Route::get('/espacios-disponibles', 'espaciosDisponibles')
+                ->name('espacios.disponibles');
+            Route::post('/ingresos', 'store')->name('store');
+        });
 
 
 });

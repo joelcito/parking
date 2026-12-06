@@ -10,9 +10,7 @@ use Illuminate\Support\Facades\DB;
 
 class RolController extends Controller
 {
-    /**
-     * Listar roles con su cantidad de permisos activos.
-     */
+    
    public function index()
 {
     $roles = Rol::where('estado', true)
@@ -23,9 +21,6 @@ class RolController extends Controller
     return view('roles.listado', compact('roles'));
 }
 
-    /**
-     * Consultar permisos de un rol.
-     */
     public function permisos(Rol $rol): JsonResponse
     {
         $permisos = Permiso::where('estado', true)
@@ -45,9 +40,7 @@ class RolController extends Controller
         ]);
     }
 
-    /**
-     * Actualizar permisos de un rol.
-     */
+    
     public function actualizarPermisos(Request $request, Rol $rol): JsonResponse
     {
         $validated = $request->validate([

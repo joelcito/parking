@@ -3,11 +3,28 @@
 
     @forelse ($pisos as $piso)
         @php
-            $disponibles = $piso->espacios->where('estado', 'disponible')->count();
-            $ocupados = $piso->espacios->where('estado', 'ocupado')->count();
-            $registrados = $piso->espacios->count();
-            $restantes = max(0, $piso->capacidad - $registrados);
-        @endphp
+    $ocupadosPorAsignacion = $piso->espacios->filter(
+        fn ($espacio) => in_array(
+            $espacio->id,
+            $espaciosOcupadosPorAsignacion ?? []
+        )
+    )->pluck('id')->all();
+
+    $disponibles = $piso->espacios->filter(
+        fn ($espacio) =>
+            $espacio->estado === 'disponible'
+            && !in_array($espacio->id, $ocupadosPorAsignacion)
+    )->count();
+
+    $ocupados = $piso->espacios->filter(
+        fn ($espacio) =>
+            $espacio->estado === 'ocupado'
+            || in_array($espacio->id, $ocupadosPorAsignacion)
+    )->count();
+
+    $registrados = $piso->espacios->count();
+    $restantes = max(0, $piso->capacidad - $registrados);
+@endphp
 
         <section class="floor-section mb-4">
             <!-- Floor Header -->
@@ -69,6 +86,12 @@
                         <span class="stat-number">{{ $restantes }}</span>
                         <span class="stat-label">por registrar</span>
                     </div>
+                    <div class="stat-box reserved">
+    <span class="stat-number">
+        {{ $piso->espacios->where('estado', 'reservado')->count() }}
+    </span>
+    <span class="stat-label">reservados</span>
+</div>
                 </div>
             </div>
 
@@ -76,11 +99,18 @@
             <div class="parking-map">
                 @forelse ($piso->espacios as $espacio)
                     @php
-                        $clase = match ($espacio->estado) {
-                            'ocupado' => 'occupied',
-                            'mantenimiento', 'inactivo' => 'reserved',
-                            default => 'available',
-                        };
+                        $tieneAsignacionActiva = in_array(
+                            $espacio->id,
+                            $espaciosOcupadosPorAsignacion ?? []
+                        );
+
+                        $clase = match (true) {
+    $espacio->estado === 'reservado' => 'reserved',
+    $espacio->estado === 'mantenimiento' => 'maintenance',
+    $espacio->estado === 'inactivo' => 'inactive',
+    $espacio->estado === 'ocupado' || $tieneAsignacionActiva => 'occupied',
+    default => 'available',
+};
                     @endphp
 
                     <button
@@ -113,20 +143,32 @@
     @endforelse
 
     <!-- Legend -->
-    <div class="parking-legend">
-        <span class="legend-item">
-            <span class="legend-swatch available"></span>
-            Disponible
-        </span>
-        <span class="legend-item">
-            <span class="legend-swatch occupied"></span>
-            Ocupado
-        </span>
-        <span class="legend-item">
-            <span class="legend-swatch reserved"></span>
-            Mantenimiento / Inactivo
-        </span>
-    </div>
+   <div class="parking-legend">
+    <span class="legend-item">
+        <span class="legend-swatch available"></span>
+        Disponible
+    </span>
+
+    <span class="legend-item">
+        <span class="legend-swatch occupied"></span>
+        Ocupado
+    </span>
+
+    <span class="legend-item">
+        <span class="legend-swatch reserved"></span>
+        Reservado
+    </span>
+
+    <span class="legend-item">
+        <span class="legend-swatch maintenance"></span>
+        Mantenimiento
+    </span>
+
+    <span class="legend-item">
+        <span class="legend-swatch inactive"></span>
+        Inactivo
+    </span>
+</div>
 </>
 
 <style>
@@ -778,5 +820,48 @@
     }
 }
 
+/* Espacios reservados */
+.space.reserved {
+    background: #ffedd5;
+    border-color: #f97316;
+    color: #9a3412;
+}
+
+.legend-swatch.reserved {
+    background: #f97316;
+    border-color: #f97316;
+}
+
+/* Espacios en mantenimiento */
+.space.maintenance {
+    background: #fef3c7;
+    border-color: #eab308;
+    color: #854d0e;
+    cursor: not-allowed;
+}
+
+.legend-swatch.maintenance {
+    background: #eab308;
+    border-color: #eab308;
+}
+
+/* Espacios inactivos */
+.space.inactive {
+    background: #e5e7eb;
+    border-color: #9ca3af;
+    color: #374151;
+    cursor: not-allowed;
+}
+
+.legend-swatch.inactive {
+    background: #9ca3af;
+    border-color: #9ca3af;
+}
+
+/* Contador de reservas */
+.stat-box.reserved {
+    background: #ffedd5;
+    color: #9a3412;
+}
 
 </style>

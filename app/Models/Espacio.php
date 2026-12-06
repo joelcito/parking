@@ -13,15 +13,19 @@ class Espacio extends Model
 
     protected $table = 'espacios';
 
+    
     protected $fillable = [
         'piso_id',
         'codigo',
+        'propietario_nombre',
+        'placa_reservada',
         'tipo',
         'estado',
         'usuario_creador_id',
         'usuario_modificador_id',
         'usuario_eliminador_id',
     ];
+
 
     protected $casts = [
         'tipo' => 'string',

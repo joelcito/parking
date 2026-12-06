@@ -86,6 +86,16 @@ class RecepcionService
             ->exists();
     }
 
+
+    private function esAsignacionPermanente(Auto $auto): bool
+    {
+        return in_array(
+            $auto->categoria_parqueo,
+            ['propietario', 'administrativo'],
+            true
+        );
+    }
+
     public function crear(array $data, int $usuarioRecepcionId): Recepcion
 {
     return DB::transaction(function () use ($data, $usuarioRecepcionId) {
@@ -97,6 +107,10 @@ class RecepcionService
 
         if (!$auto || !$espacio) {
             throw new \Exception('El vehículo o el espacio no existe.');
+        }
+
+        if (!$auto->estado) {
+            throw new \Exception('El vehículo está inactivo.');
         }
 
         if ($this->tieneRecepcionActiva($autoId)) {
@@ -117,24 +131,50 @@ class RecepcionService
             throw new \DomainException('El espacio ya tiene una recepción activa.');
         }
 
-        if ($auto->categoria_parqueo === 'propietario') {
-            $asignacionPropietario = $auto->asignacionesEspacios()
-                ->where('estado', true)
-                ->whereNull('fecha_fin')
-                ->where('espacio_id', $espacio->id)
-                ->lockForUpdate()
-                ->first();
+        $esPermanente = $this->esAsignacionPermanente($auto);
 
-            if (!$asignacionPropietario) {
-                throw new \DomainException(
-                    'El vehículo propietario no tiene asignado permanentemente este espacio.'
-                );
-            }
-        } else {
-            if ($espacio->estado !== 'disponible') {
-                throw new \DomainException('El espacio no está disponible.');
-            }
-        }
+
+        if ($auto->categoria_parqueo === 'propietario') {
+
+    // El propietario puede utilizar cualquier espacio reservado
+    // que esté libre de recepciones activas.
+    if ($espacio->estado !== 'reservado') {
+        throw new \DomainException(
+            'Debes seleccionar un espacio reservado para propietarios.'
+        );
+    }
+
+} elseif ($auto->categoria_parqueo === 'administrativo') {
+
+    // El administrativo conserva su asignación permanente.
+    $asignacionPermanente = $auto->asignacionesEspacios()
+        ->where('estado', true)
+        ->whereNull('fecha_fin')
+        ->where('espacio_id', $espacio->id)
+        ->lockForUpdate()
+        ->first();
+
+    if (!$asignacionPermanente) {
+        throw new \DomainException(
+            'El administrativo debe ingresar utilizando su espacio asignado permanentemente.'
+        );
+    }
+
+    if ($espacio->estado !== 'reservado') {
+        throw new \DomainException(
+            'El espacio asignado no está reservado.'
+        );
+    }
+
+} else {
+
+    if ($espacio->estado !== 'disponible') {
+        throw new \DomainException(
+            'El espacio no está disponible.'
+        );
+    }
+}
+        
 
         $data['usuario_recepcion_id'] = $usuarioRecepcionId;
         $data['usuario_creador_id'] = $usuarioRecepcionId;
@@ -147,7 +187,7 @@ class RecepcionService
         $fechaIngreso = Carbon::parse($data['fecha_hora_ingreso']);
         $data['fecha_ticket'] = $fechaIngreso->toDateString();
 
-        if ($auto->categoria_parqueo !== 'propietario') {
+        if (!$esPermanente) {
             $asignacionTemporal = $this->asignacionEspacioService->crear(
                 [
                     'auto_id' => $autoId,
@@ -166,80 +206,134 @@ class RecepcionService
         $espacio->usuario_modificador_id = $usuarioRecepcionId;
         $espacio->save();
 
-        $data['numero_ticket'] = $this->generarNumeroTicketConBloqueoReal($fechaIngreso);
+        $data['numero_ticket'] = $this->generarNumeroTicketConBloqueoReal(
+            $fechaIngreso
+        );
 
         return Recepcion::create($data);
     });
 }
-    private function generarNumeroTicketConBloqueoReal(Carbon $fecha): int
-    {
-        $fechaStr = $fecha->toDateString();
+    
+private function generarNumeroTicketConBloqueoReal(Carbon $fecha): int
+{
+    $fechaStr = $fecha->toDateString();
 
-        $ultimoTicket = Recepcion::where(DB::raw("DATE(fecha_ticket)"), '=', $fechaStr)
-            ->whereNotNull('numero_ticket')
-            ->lockForUpdate()
-            ->orderByDesc('numero_ticket')
-            ->first();
+    // Obtener el último ticket histórico de esa fecha.
+    $ultimoTicket = Recepcion::where('fecha_ticket', $fechaStr)
+        ->whereNotNull('numero_ticket')
+        ->max('numero_ticket') ?? 0;
 
-        return $ultimoTicket ? $ultimoTicket->numero_ticket + 1 : 1;
-    }
+    // Crear la secuencia inicial si todavía no existe.
+    DB::table('secuencias_tickets')->insertOrIgnore([
+        'fecha' => $fechaStr,
+        'ultimo_numero' => $ultimoTicket,
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
 
-    public function registrarSalida(Recepcion $recepcion, int $usuarioSalidaId, int $usuarioModificadorId): Recepcion
-    {
-        return DB::transaction(function () use ($recepcion, $usuarioSalidaId, $usuarioModificadorId) {
-            $recepcion = Recepcion::lockForUpdate()->find($recepcion->id);
+    // Bloquear la secuencia correspondiente al día.
+    $secuencia = DB::table('secuencias_tickets')
+        ->where('fecha', $fechaStr)
+        ->lockForUpdate()
+        ->first();
 
-            if (!$recepcion) {
-                throw new \Exception('La recepción no existe.');
-            }
+    // Evitar reiniciar una secuencia que ya tenga numeración.
+    $ultimoNumero = max(
+        (int) $secuencia->ultimo_numero,
+        (int) $ultimoTicket
+    );
 
-            if ($recepcion->estado !== 'activo') {
-                throw new \Exception('Solo se pueden registrar salidas de recepciones activas.');
-            }
+    $nuevoNumero = $ultimoNumero + 1;
 
-            if (!is_null($recepcion->fecha_hora_salida)) {
-                throw new \Exception('Esta recepción ya tiene registrada una salida.');
-            }
+    DB::table('secuencias_tickets')
+        ->where('fecha', $fechaStr)
+        ->update([
+            'ultimo_numero' => $nuevoNumero,
+            'updated_at' => now(),
+        ]);
 
-            $auto = $recepcion->auto;
-            $espacio = $recepcion->espacio;
+    return $nuevoNumero;
+}
 
-            $recepcion->fecha_hora_salida = now();
-            $recepcion->usuario_salida_id = $usuarioSalidaId;
-            $recepcion->estado = 'finalizado';
-            $recepcion->usuario_modificador_id = $usuarioModificadorId;
-            $recepcion->save();
 
-            if ($auto->categoria_parqueo !== 'propietario') {
-                $asignacion = $this->asignacionEspacioService->finalizarAsignacionTemporalDelVehiculo(
+    public function registrarSalida(
+    Recepcion $recepcion,
+    int $usuarioSalidaId,
+    int $usuarioModificadorId
+): Recepcion {
+    return DB::transaction(function () use (
+        $recepcion,
+        $usuarioSalidaId,
+        $usuarioModificadorId
+    ) {
+        $recepcion = Recepcion::lockForUpdate()->find($recepcion->id);
+
+        if (!$recepcion) {
+            throw new \Exception('La recepción no existe.');
+        }
+
+        if ($recepcion->estado !== 'activo') {
+            throw new \Exception('Solo se pueden registrar salidas de recepciones activas.');
+        }
+
+        if (!is_null($recepcion->fecha_hora_salida)) {
+            throw new \Exception('Esta recepción ya tiene registrada una salida.');
+        }
+
+        $auto = Auto::lockForUpdate()->find($recepcion->auto_id);
+        $espacio = Espacio::lockForUpdate()->find($recepcion->espacio_id);
+
+        if (!$auto || !$espacio) {
+            throw new \Exception('El vehículo o el espacio no existe.');
+        }
+
+        $esPermanente = $this->esAsignacionPermanente($auto);
+
+        $recepcion->fecha_hora_salida = now();
+        $recepcion->usuario_salida_id = $usuarioSalidaId;
+        $recepcion->estado = 'finalizado';
+        $recepcion->usuario_modificador_id = $usuarioModificadorId;
+        $recepcion->save();
+
+        if (!$esPermanente) {
+            $asignacion = $this->asignacionEspacioService
+                ->finalizarAsignacionTemporalDelVehiculo(
                     $auto->id,
                     $espacio->id,
                     $usuarioModificadorId
                 );
 
-                if (!$asignacion) {
-                    throw new \Exception('No se encontró la asignación temporal del vehículo.');
-                }
+            if (!$asignacion) {
+                throw new \Exception(
+                    'No se encontró la asignación temporal del vehículo.'
+                );
+            }
+        }
 
-                $otrasAsignacionesActivas = Recepcion::where('espacio_id', $espacio->id)
-                    ->where('estado', 'activo')
-                    ->exists();
+        $otrasRecepcionesActivas = Recepcion::where('espacio_id', $espacio->id)
+            ->where('estado', 'activo')
+            ->exists();
 
-                if (!$otrasAsignacionesActivas) {
-                    $this->espacioService->cambiarEstado(
-                        $espacio,
-                        'disponible',
-                        $usuarioModificadorId
-                    );
-                }
+        if (!$otrasRecepcionesActivas) {
+            $espacio->estado = $esPermanente ? 'reservado' : 'disponible';
+            $espacio->usuario_modificador_id = $usuarioModificadorId;
+
+            if (!$esPermanente) {
+                $espacio->propietario_nombre = null;
+                $espacio->placa_reservada = null;
             }
 
-            return $recepcion;
-        });
-    }
+            $espacio->save();
+        }
 
-    public function cancelar(Recepcion $recepcion, int $usuarioModificadorId): Recepcion
-{
+        return $recepcion;
+    });
+}
+
+   public function cancelar(
+    Recepcion $recepcion,
+    int $usuarioModificadorId
+): Recepcion {
     return DB::transaction(function () use ($recepcion, $usuarioModificadorId) {
         $recepcion = Recepcion::lockForUpdate()->find($recepcion->id);
 
@@ -251,19 +345,26 @@ class RecepcionService
             throw new \Exception('Esta recepción ya fue cancelada.');
         }
 
-        if ($recepcion->estado === 'finalizado' && $recepcion->factura()->exists()) {
-            throw new \Exception('No se puede cancelar una recepción que tiene factura generada.');
+        if (
+            $recepcion->estado === 'finalizado' &&
+            $recepcion->factura()->exists()
+        ) {
+            throw new \Exception(
+                'No se puede cancelar una recepción que tiene factura generada.'
+            );
         }
 
-        $espacio = null;
-        $auto = null;
-        $otrasAsignacionesActivas = true;
-
         if ($recepcion->estado === 'activo') {
-            $auto = $recepcion->auto;
-            $espacio = $recepcion->espacio;
+            $auto = Auto::lockForUpdate()->find($recepcion->auto_id);
+            $espacio = Espacio::lockForUpdate()->find($recepcion->espacio_id);
 
-            if ($auto->categoria_parqueo !== 'propietario') {
+            if (!$auto || !$espacio) {
+                throw new \Exception('El vehículo o el espacio no existe.');
+            }
+
+            $esPermanente = $this->esAsignacionPermanente($auto);
+
+            if (!$esPermanente) {
                 $asignacion = $this->asignacionEspacioService
                     ->finalizarAsignacionTemporalDelVehiculo(
                         $auto->id,
@@ -276,29 +377,38 @@ class RecepcionService
                         'No se encontró la asignación temporal del vehículo.'
                     );
                 }
-
-                $otrasAsignacionesActivas = Recepcion::where('espacio_id', $espacio->id)
-                    ->where('estado', 'activo')
-                    ->where('id', '!=', $recepcion->id)
-                    ->exists();
             }
+
+            $recepcion->estado = 'cancelado';
+            $recepcion->usuario_modificador_id = $usuarioModificadorId;
+            $recepcion->save();
+
+            $otrasRecepcionesActivas = Recepcion::where(
+                'espacio_id',
+                $espacio->id
+            )
+                ->where('estado', 'activo')
+                ->where('id', '!=', $recepcion->id)
+                ->exists();
+
+            if (!$otrasRecepcionesActivas) {
+                $espacio->estado = $esPermanente ? 'reservado' : 'disponible';
+                $espacio->usuario_modificador_id = $usuarioModificadorId;
+
+                if (!$esPermanente) {
+                    $espacio->propietario_nombre = null;
+                    $espacio->placa_reservada = null;
+                }
+
+                $espacio->save();
+            }
+
+            return $recepcion;
         }
 
         $recepcion->estado = 'cancelado';
         $recepcion->usuario_modificador_id = $usuarioModificadorId;
         $recepcion->save();
-
-        if (
-            $espacio &&
-            $auto->categoria_parqueo !== 'propietario' &&
-            !$otrasAsignacionesActivas
-        ) {
-            $this->espacioService->cambiarEstado(
-                $espacio,
-                'disponible',
-                $usuarioModificadorId
-            );
-        }
 
         return $recepcion;
     });

@@ -121,7 +121,7 @@
         </div>
 
         <div class="table-wrap">
-            <table data-datatable>
+            <table>
                 <thead>
                     <tr>
                         <th>PLACA / VEHÍCULO</th>
@@ -263,4 +263,345 @@
     }
 }
 
+/* ========================================
+   ESTILOS DEL FORMULARIO DE INGRESO
+   ======================================== */
+
+.reception-layout {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.5rem;
+    margin-bottom: 1.5rem;
+}
+
+@media (max-width: 1400px) {
+    .reception-layout {
+        grid-template-columns: 1fr;
+    }
+}
+
+.card-body {
+    padding: 1.5rem;
+}
+
+.entry-form-layout {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+    align-items: stretch;
+}
+
+@media (max-width: 1200px) {
+    .entry-form-layout {
+        flex-direction: column;
+    }
+}
+
+.entry-main {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+    min-width: 0;
+    width: 100%;
+}
+
+.entry-category-options {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.875rem;
+    margin: 0.75rem 0 1rem;
+}
+
+@media (max-width: 1024px) {
+    .entry-category-options {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 0.75rem;
+    }
+}
+
+@media (max-width: 600px) {
+    .entry-category-options {
+        grid-template-columns: 1fr;
+        gap: 0.75rem;
+    }
+}
+
+.entry-category-option {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 0.875rem;
+    padding: 1rem;
+    border: 2px solid #e5e7eb;
+    border-radius: 8px;
+    background: #ffffff;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    min-height: auto;
+}
+
+.entry-category-option:hover {
+    border-color: #d1d5db;
+    background: #f9fafb;
+}
+
+.entry-category-option input[type="radio"] {
+    cursor: pointer;
+    width: 20px;
+    height: 20px;
+    min-width: 20px;
+    min-height: 20px;
+    accent-color: #208468;
+    margin-top: 2px;
+    flex-shrink: 0;
+}
+
+.entry-category-option > span {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    flex: 1;
+}
+
+.entry-category-option strong {
+    font-size: 15px;
+    color: #1f2937;
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+.entry-category-option small {
+    color: #6b7280;
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+.entry-category-option:has(input:checked) {
+    border-color: #208468;
+    background: #f0f7f4;
+}
+
+.entry-category-option:has(input:checked) strong {
+    color: #208468;
+    font-weight: 700;
+}
+
+.form-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+    margin-bottom: 0.5rem;
+}
+
+@media (max-width: 768px) {
+    .form-row {
+        grid-template-columns: 1fr;
+        gap: 0.75rem;
+    }
+}
+
+.form-row > div {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+.form-row label {
+    font-size: 12px;
+    font-weight: 600;
+    color: #374151;
+    margin: 0;
+}
+
+.form-row input,
+.form-row select {
+    font-size: 14px;
+    padding: 0.75rem;
+    min-height: 44px;
+}
+
+.field-hint {
+    font-size: 12px;
+    color: #9ca3af;
+    margin: 0 0 1.25rem;
+}
+
+#temporary-space-fields {
+    display: block;
+}
+
+#temporary-space-fields[hidden] {
+    display: none;
+}
+
+.assignment {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 1rem;
+    background: #f3f4f6;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    margin-bottom: 1.25rem;
+    min-height: 70px;
+}
+
+.assignment small {
+    font-size: 11px;
+    color: #6b7280;
+    display: block;
+}
+
+.assignment strong {
+    color: #1f2937;
+    font-size: 14px;
+}
+
+.assignment .badge {
+    margin-left: auto;
+}
+
+.owner-reserved-panel {
+    padding: 1.25rem;
+    background: #fffbeb;
+    border: 1px solid #fcd34d;
+    border-radius: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    max-width: 100%;
+}
+
+.owner-reserved-panel[hidden] {
+    display: none;
+}
+
+.owner-panel-header {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.owner-panel-header strong {
+    font-size: 14px;
+    color: #1f2937;
+}
+
+.owner-panel-header small {
+    font-size: 12px;
+    color: #6b7280;
+}
+
+#owner-reserved-spaces {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+#owner-reserved-spaces .text-muted {
+    font-size: 12px;
+    color: #9ca3af;
+}
+
+#owner-reserved-spaces label {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.75rem;
+    background: white;
+    border: 1px solid #fbbf24;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    font-size: 13px;
+    margin: 0;
+}
+
+#owner-reserved-spaces label:hover {
+    background: #fffaeb;
+    border-color: #f59e0b;
+}
+
+#owner-reserved-spaces input[type="radio"] {
+    width: 16px;
+    height: 16px;
+    accent-color: #f59e0b;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+#entry-submit {
+    min-height: 44px;
+    font-size: 14px;
+    font-weight: 600;
+    margin-top: 0.5rem;
+}
+
+.quick-info {
+    font-size: 12px;
+    color: #9ca3af;
+    text-align: center;
+    margin: 0.75rem 0 0;
+}
+
+@media (max-width: 1200px) {
+    /* Layout ya es flex column, no hace falta cambiar */
+}
+
+@media (max-width: 768px) {
+    .card-body {
+        padding: 1.25rem;
+    }
+
+    .entry-form-layout {
+        gap: 1rem;
+    }
+
+    .form-row {
+        grid-template-columns: 1fr;
+        gap: 0.75rem;
+    }
+
+    .assignment {
+        min-height: 65px;
+        gap: 0.75rem;
+        padding: 0.75rem;
+    }
+
+    .owner-reserved-panel {
+        padding: 1rem;
+    }
+}
+
+@media (max-width: 480px) {
+    .entry-category-options {
+        grid-template-columns: 1fr;
+    }
+}
+
+.reception-space.reserved {
+    background: #fef3c7;
+    border: 1px solid #f59e0b;
+    color: #92400e;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+}
+
+.reception-space.reserved small {
+    font-size: 10px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.reception-space.reserved.selected {
+    outline: 3px solid #d97706;
+    outline-offset: 2px;
+}
 </style>

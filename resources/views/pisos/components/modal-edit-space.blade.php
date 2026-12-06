@@ -24,13 +24,49 @@
                 required
             >
                 <option value="disponible">Disponible</option>
+                <option value="reservado">Reservado</option>
                 <option value="mantenimiento">Mantenimiento</option>
                 <option value="inactivo">Inactivo</option>
             </select>
+
+            <div id="reservation-fields" style="display: none; margin-top: 1rem;">
+                <div class="form-group">
+                    <label for="reservation-owner">
+                        Nombre del propietario
+                    </label>
+                    <input
+                        class="input"
+                        id="reservation-owner"
+                        name="propietario_nombre"
+                        type="text"
+                        maxlength="150"
+                        placeholder="Nombre completo del propietario"
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label for="reservation-plate">
+                        Placa reservada (opcional)
+                    </label>
+                    <input
+                        class="input"
+                        id="reservation-plate"
+                        name="placa_reservada"
+                        type="text"
+                        maxlength="20"
+                        placeholder="Ej. 1414ABC"
+                    >
+                </div>
+            </div>
 
             <button class="button primary full" type="submit">
                 Guardar cambios
             </button>
         </form>
     </div>
+
+    <script>
+        // Debug script - this runs when the template is cloned
+        console.log('[MODAL TEMPLATE] edit-space template ready');
+    </script>
 </template>

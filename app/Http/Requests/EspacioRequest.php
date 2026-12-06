@@ -36,7 +36,13 @@ class EspacioRequest extends FormRequest
             'estado' => [
                 'required',
                 'string',
-                Rule::in(['disponible', 'ocupado', 'mantenimiento', 'inactivo']),
+                Rule::in([
+                    'disponible',
+                    'reservado',
+                    'ocupado',
+                    'mantenimiento',
+                    'inactivo',
+                ]),
             ],
         ];
     }
@@ -56,7 +62,7 @@ class EspacioRequest extends FormRequest
             'tipo.in' => 'El tipo debe ser "vehiculo" o "motocicleta".',
             'estado.required' => 'El estado es obligatorio.',
             'estado.string' => 'El estado debe ser un texto.',
-            'estado.in' => 'El estado debe ser "disponible", "ocupado", "mantenimiento" o "inactivo".',
+            'estado.in' => 'El estado debe ser "disponible", "reservado", "ocupado", "mantenimiento" o "inactivo".',
         ];
     }
 }

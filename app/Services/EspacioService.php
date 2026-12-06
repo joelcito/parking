@@ -98,20 +98,33 @@ class EspacioService
     });
 }
 
-   public function cambiarEstado(
+   
+public function cambiarEstado(
     Espacio $espacio,
     string $nuevoEstado,
-    int $usuarioModificadorId
+    int $usuarioModificadorId,
+    array $datosReserva = []
 ): Espacio {
-    return DB::transaction(function () use ($espacio, $nuevoEstado, $usuarioModificadorId) {
-
+    return DB::transaction(function () use (
+        $espacio,
+        $nuevoEstado,
+        $usuarioModificadorId,
+        $datosReserva
+    ) {
         $espacio = Espacio::lockForUpdate()->find($espacio->id);
 
         if (!$espacio) {
             throw new \Exception('El espacio no existe.');
         }
 
-        if (!in_array($nuevoEstado, ['disponible', 'mantenimiento', 'inactivo'], true)) {
+        $estadosPermitidos = [
+            'disponible',
+            'reservado',
+            'mantenimiento',
+            'inactivo',
+        ];
+
+        if (!in_array($nuevoEstado, $estadosPermitidos, true)) {
             throw new \Exception('El estado solicitado no es válido.');
         }
 
@@ -119,18 +132,39 @@ class EspacioService
             throw new \Exception('El espacio ya tiene ese estado.');
         }
 
-        // No permitir modificar espacios con asignaciones activas.
         if ($this->tieneAsignacionActiva($espacio->id)) {
             throw new \Exception(
                 'No se puede modificar un espacio que tiene una asignación activa.'
             );
         }
 
-        // No permitir modificar espacios con vehículos estacionados.
         if ($espacio->recepciones()->where('estado', 'activo')->exists()) {
             throw new \Exception(
                 'No se puede modificar un espacio que tiene una recepción activa.'
             );
+        }
+
+        if ($nuevoEstado === 'reservado') {
+            $nombre = trim($datosReserva['propietario_nombre'] ?? '');
+
+            if ($nombre === '') {
+                throw new \Exception(
+                    'Debe registrar el nombre del propietario para reservar el espacio.'
+                );
+            }
+
+            $espacio->propietario_nombre = $nombre;
+
+            $placa = trim($datosReserva['placa_reservada'] ?? '');
+
+            $espacio->placa_reservada = $placa !== ''
+                ? $placa
+                : null;
+        }
+
+        if ($nuevoEstado === 'disponible') {
+            $espacio->propietario_nombre = null;
+            $espacio->placa_reservada = null;
         }
 
         $espacio->estado = $nuevoEstado;
@@ -140,6 +174,7 @@ class EspacioService
         return $espacio;
     });
 }
+
 
     public function eliminar(Espacio $espacio, int $usuarioEliminadorId): bool
     {

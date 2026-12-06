@@ -20,20 +20,20 @@ class ConfiguracionCobroController extends Controller
         ]);
     }
 
-   public function show(string $tipo): JsonResponse
-{
-    abort_unless(
-        in_array($tipo, ['vehiculo', 'motocicleta'], true),
-        404
-    );
+    public function show(string $tipo): JsonResponse
+    {
+        abort_unless(
+            in_array($tipo, ['vehiculo', 'motocicleta'], true),
+            404
+        );
 
-    $configuracion = $this->configuracionService->obtenerPorTipo($tipo);
+        $configuracion = $this->configuracionService->obtenerPorTipo($tipo);
 
-    return response()->json([
-        'existe' => $configuracion !== null,
-        'data' => $configuracion,
-    ]);
-}
+        return response()->json([
+            'existe' => $configuracion !== null,
+            'data' => $configuracion,
+        ]);
+    }
 
     public function store(Request $request): JsonResponse
     {
@@ -43,11 +43,6 @@ class ConfiguracionCobroController extends Controller
                 Rule::in(['vehiculo', 'motocicleta']),
             ],
             'minutos_tolerancia' => ['required', 'integer', 'min:0'],
-            'modalidad_cobro' => [
-                'required',
-                Rule::in(['hora', 'fraccion']),
-            ],
-            'minutos_fraccion' => ['required', 'integer', 'min:1'],
             'tarifa_diaria' => ['required', 'numeric', 'min:0'],
             'recargo_ticket_extraviado' => ['required', 'numeric', 'min:0'],
             'estado' => ['required', 'boolean'],

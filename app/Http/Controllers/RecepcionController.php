@@ -24,37 +24,50 @@ class RecepcionController extends Controller
         private readonly RecepcionService $recepcionService
     ) {}
 
-    /**
-     * Datos iniciales del módulo de recepción.
-     */
-    public function index(): JsonResponse
-    {
-        $pisos = $this->pisoService->listarActivos()
-            ->map(fn ($piso) => [
-                'id' => $piso->id,
-                'nombre' => $piso->nombre,
-                'capacidad' => $piso->capacidad,
+ 
+    
+        public function index(): JsonResponse
+        {
+            $pisos = $this->pisoService->listarActivos()
+                ->map(fn ($piso) => [
+                    'id' => $piso->id,
+                    'nombre' => $piso->nombre,
+                    'capacidad' => $piso->capacidad,
+                ]);
+
+            $recepciones = Recepcion::with([
+                'auto',
+                'espacio.piso',
+                'usuarioRecepcion',
+            ])
+                ->where('estado', 'activo')
+                ->orderByDesc('fecha_hora_ingreso')
+                ->get()
+                ->map(fn ($recepcion) => [
+                    'id' => $recepcion->id,
+                    'numero_ticket' => $recepcion->numero_ticket,
+                    'fecha_hora_ingreso' => $recepcion->fecha_hora_ingreso,
+                    'categoria_parqueo' => $recepcion->auto?->categoria_parqueo,
+                    'estado' => $recepcion->estado,
+                    'auto' => [
+                        'placa' => $recepcion->auto?->placa,
+                        'tipo' => $recepcion->auto?->tipo,
+                    ],
+                    'espacio' => [
+                        'codigo' => $recepcion->espacio?->codigo,
+                        'piso' => [
+                            'nombre' => $recepcion->espacio?->piso?->nombre,
+                        ],
+                    ],
+                ]);
+
+            return response()->json([
+                'pisos' => $pisos,
+                'recepciones' => $recepciones,
+                'total_vehiculos' => $recepciones->count(),
             ]);
+        }
 
-        $recepciones = Recepcion::with([
-            'auto',
-            'espacio.piso',
-            'usuarioRecepcion',
-        ])
-            ->where('estado', 'activo')
-            ->orderByDesc('fecha_hora_ingreso')
-            ->get();
-
-        return response()->json([
-            'pisos' => $pisos,
-            'recepciones' => $recepciones,
-            'total_vehiculos' => $recepciones->count(),
-        ]);
-    }
-
-    /**
-     * Consultar espacios disponibles por piso y tipo de vehículo.
-     */
     public function espaciosDisponibles(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -96,64 +109,213 @@ class RecepcionController extends Controller
         ]);
     }
 
-    /**
-     * Registrar vehículo e ingreso en una sola operación.
-     */
+
+public function espaciosReservados(): JsonResponse
+{
+    $espacios = Espacio::with('piso:id,nombre')
+        ->where('estado', 'reservado')
+        ->whereNotNull('propietario_nombre')
+        ->whereHas('piso', function ($query) {
+            $query->where('estado', true);
+        })
+        ->whereDoesntHave('recepciones', function ($query) {
+            $query->where('estado', 'activo');
+        })
+        ->orderBy('piso_id')
+        ->orderBy('codigo')
+        ->get()
+        ->map(function ($espacio) {
+            return [
+                'id' => $espacio->id,
+                'codigo' => $espacio->codigo,
+                'tipo' => $espacio->tipo,
+                'piso_id' => $espacio->piso_id,
+                'piso' => $espacio->piso?->nombre,
+                'propietario_nombre' => $espacio->propietario_nombre,
+                'placa_reservada' => $espacio->placa_reservada,
+            ];
+        })
+        ->values();
+
+    return response()->json([
+        'espacios' => $espacios,
+    ]);
+}
+
+  
+public function consultarPorPlaca(Request $request): JsonResponse
+{
+    $validated = $request->validate([
+        'placa' => ['required', 'string', 'max:20'],
+    ]);
+
+    $placa = strtoupper(
+        preg_replace('/\s+/', '', trim($validated['placa']))
+    );
+
+    $auto = Auto::withTrashed()
+        ->where('placa', $placa)
+        ->first();
+
+    if (!$auto) {
+        return response()->json([
+            'existe' => false,
+            'message' => 'Vehículo no registrado. Se registrará como nuevo.',
+        ]);
+    }
+
+    if ($auto->trashed() || !$auto->estado) {
+        return response()->json([
+            'message' => 'El vehículo está deshabilitado o eliminado.',
+        ], 422);
+    }
+
+    $recepcionActiva = $this->recepcionService
+        ->obtenerRecepcionActivaDelAuto($auto->id);
+
+    $esPermanente = in_array(
+        $auto->categoria_parqueo,
+        ['propietario', 'administrativo'],
+        true
+    );
+
+    $respuesta = [
+        'existe' => true,
+        'ya_en_parqueo' => $recepcionActiva !== null,
+        'auto' => [
+            'id' => $auto->id,
+            'placa' => $auto->placa,
+            'tipo' => $auto->tipo,
+            'categoria_parqueo' => $auto->categoria_parqueo,
+        ],
+        'asignacion_permanente' => null,
+    ];
+
+    if ($esPermanente) {
+        $asignacion = $auto->asignacionesEspacios()
+            ->with('espacio.piso')
+            ->where('estado', true)
+            ->whereNull('fecha_fin')
+            ->first();
+
+        if (!$asignacion || !$asignacion->espacio) {
+            return response()->json([
+                'message' => 'El vehículo no tiene una asignación permanente activa.',
+            ], 422);
+        }
+
+        if (!$asignacion->espacio->piso?->estado) {
+            return response()->json([
+                'message' => 'El piso de la asignación permanente está deshabilitado.',
+            ], 422);
+        }
+
+        $respuesta['asignacion_permanente'] = [
+            'espacio_id' => $asignacion->espacio->id,
+            'codigo' => $asignacion->espacio->codigo,
+            'estado' => $asignacion->espacio->estado,
+            'piso_id' => $asignacion->espacio->piso_id,
+            'piso' => $asignacion->espacio->piso->nombre,
+        ];
+    }
+
+    return response()->json($respuesta);
+}
+   
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'placa' => ['required', 'string', 'max:20'],
-            'tipo' => ['required', Rule::in(['vehiculo', 'motocicleta'])],
-            'categoria_parqueo' => [
-                'required',
-                Rule::in(['propietario', 'cliente', 'administrativo']),
-            ],
-            'piso_id' => ['required', 'integer', 'exists:pisos,id'],
-            'espacio_id' => ['required', 'integer', 'exists:espacios,id'],
-        ]);
+    'placa' => [
+        'nullable',
+        'required_if:categoria_parqueo,cliente,propietario',
+        'string',
+        'max:20',
+    ],
+    'auto_id' => [
+        'nullable',
+        'required_if:categoria_parqueo,administrativo',
+        'integer',
+        'exists:autos,id',
+    ],
+    'tipo' => [
+        'nullable',
+        'required_if:categoria_parqueo,cliente,propietario',
+        Rule::in(['vehiculo', 'motocicleta']),
+    ],
+    'categoria_parqueo' => [
+        'required',
+        Rule::in(['propietario', 'cliente', 'administrativo']),
+    ],
+    'piso_id' => ['required', 'integer', 'exists:pisos,id'],
+    'espacio_id' => ['required', 'integer', 'exists:espacios,id'],
+]);
 
         try {
             $recepcion = DB::transaction(function () use ($validated) {
                 $usuarioId = auth()->id();
 
-                $placa = strtoupper(
-                    preg_replace('/\s+/', '', trim($validated['placa']))
-                );
+             
+$categoria = $validated['categoria_parqueo'];
 
-                $auto = Auto::withTrashed()
-                    ->where('placa', $placa)
-                    ->lockForUpdate()
-                    ->first();
+if ($categoria === 'administrativo') {
 
-                if ($auto && $auto->trashed()) {
-                    throw new \DomainException(
-                        'La placa pertenece a un vehículo eliminado. Debe restaurarse antes de registrar el ingreso.'
-                    );
-                }
+    $auto = Auto::withTrashed()
+        ->whereKey($validated['auto_id'])
+        ->lockForUpdate()
+        ->first();
 
-                if ($auto && !$auto->estado) {
-                    throw new \DomainException(
-                        'El vehículo está deshabilitado.'
-                    );
-                }
+    if (!$auto || $auto->trashed() || !$auto->estado) {
+        throw new \DomainException(
+            'El vehículo asociado al administrativo no está disponible.'
+        );
+    }
 
-                if ($auto) {
-                    if (
-                        $auto->tipo !== $validated['tipo']
-                        || $auto->categoria_parqueo !== $validated['categoria_parqueo']
-                    ) {
-                        throw new \DomainException(
-                            'La placa ya está registrada con otro tipo o categoría de vehículo.'
-                        );
-                    }
-                } else {
-                    $auto = $this->autoService->crear([
-                        'placa' => $placa,
-                        'tipo' => $validated['tipo'],
-                        'categoria_parqueo' => $validated['categoria_parqueo'],
-                        'estado' => true,
-                    ], $usuarioId);
-                }
+    if ($auto->categoria_parqueo !== 'administrativo') {
+        throw new \DomainException(
+            'El vehículo no corresponde a la categoría administrativa.'
+        );
+    }
+
+} else {
+
+    // Cliente y propietario ingresan matrícula y tipo.
+    $placa = strtoupper(
+        preg_replace('/\s+/', '', trim($validated['placa']))
+    );
+
+    $auto = Auto::withTrashed()
+        ->where('placa', $placa)
+        ->lockForUpdate()
+        ->first();
+
+    if ($auto && $auto->trashed()) {
+        throw new \DomainException(
+            'La placa pertenece a un vehículo eliminado. Debe restaurarse antes de registrar el ingreso.'
+        );
+    }
+
+    if ($auto && !$auto->estado) {
+        throw new \DomainException('El vehículo está deshabilitado.');
+    }
+
+    if ($auto) {
+        if (
+            $auto->tipo !== $validated['tipo']
+            || $auto->categoria_parqueo !== $categoria
+        ) {
+            throw new \DomainException(
+                'La placa ya está registrada con otro tipo o categoría de vehículo.'
+            );
+        }
+    } else {
+        $auto = $this->autoService->crear([
+            'placa' => $placa,
+            'tipo' => $validated['tipo'],
+            'categoria_parqueo' => $categoria,
+            'estado' => true,
+        ], $usuarioId);
+    }
+}
 
                 if ($this->recepcionService->tieneRecepcionActiva($auto->id)) {
                     throw new \DomainException(
@@ -187,33 +349,59 @@ class RecepcionController extends Controller
                     );
                 }
 
-                if ($auto->categoria_parqueo === 'propietario') {
-                    $asignacion = $auto->asignacionesEspacios()
-                        ->where('estado', true)
-                        ->whereNull('fecha_fin')
-                        ->first();
+             if ($auto->categoria_parqueo === 'propietario') {
 
-                    if (!$asignacion || $asignacion->espacio_id != $espacio->id) {
-                        throw new \DomainException(
-                            'El propietario debe ingresar utilizando su espacio asignado permanentemente.'
-                        );
-                    }
-                } else {
-                    if ($espacio->estado !== 'disponible') {
-                        throw new \DomainException(
-                            'El espacio seleccionado no está disponible.'
-                        );
-                    }
 
-                    if ($espacio->asignacionesEspacios()
-                        ->where('estado', true)
-                        ->whereNull('fecha_fin')
-                        ->exists()) {
-                        throw new \DomainException(
-                            'El espacio ya tiene una asignación activa.'
-                        );
-                    }
-                }
+    if (
+        $espacio->estado !== 'reservado'
+        || empty($espacio->propietario_nombre)
+    ) {
+        throw new \DomainException(
+            'Debes seleccionar un espacio reservado para propietarios.'
+        );
+    }
+
+} elseif ($auto->categoria_parqueo === 'administrativo') {
+
+   
+    $asignacion = $auto->asignacionesEspacios()
+        ->where('estado', true)
+        ->whereNull('fecha_fin')
+        ->where('espacio_id', $espacio->id)
+        ->lockForUpdate()
+        ->first();
+
+    if (!$asignacion) {
+        throw new \DomainException(
+            'El administrativo debe ingresar utilizando su espacio asignado permanentemente.'
+        );
+    }
+
+    if ($espacio->estado !== 'reservado') {
+        throw new \DomainException(
+            'El espacio asignado no está reservado o ya está ocupado.'
+        );
+    }
+
+} else {
+
+   
+    if ($espacio->estado !== 'disponible') {
+        throw new \DomainException(
+            'El espacio seleccionado no está disponible.'
+        );
+    }
+
+    if ($espacio->asignacionesEspacios()
+        ->where('estado', true)
+        ->whereNull('fecha_fin')
+        ->exists()) {
+        throw new \DomainException(
+            'El espacio ya tiene una asignación activa.'
+        );
+    }
+}
+
 
                 return $this->recepcionService->crear([
                     'auto_id' => $auto->id,

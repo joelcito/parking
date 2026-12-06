@@ -1,0 +1,167 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Recepcion;
+use Illuminate\Http\JsonResponse;
+use App\Services\FacturaService;
+use Illuminate\Http\Request;
+use App\Services\RecepcionService;
+use Illuminate\Support\Facades\DB;
+
+class CobroController extends Controller
+{
+    
+    public function calcular(
+        Request $request,
+        Recepcion $recepcion,
+        FacturaService $facturaService
+    ): JsonResponse {
+        $datos = $request->validate([
+            'ticket_perdido' => ['nullable', 'boolean'],
+            'descuento' => ['nullable', 'numeric', 'min:0'],
+        ]);
+
+        if ($recepcion->estado !== 'activo') {
+            return response()->json([
+                'success' => false,
+                'message' => 'La recepción no está activa.',
+            ], 422);
+        }
+
+        $recepcion->load('auto');
+
+        if (!$recepcion->auto ||
+            $recepcion->auto->categoria_parqueo !== 'cliente') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Solo se pueden cobrar vehículos de clientes.',
+            ], 422);
+        }
+
+        try {
+            $resultado = $facturaService->calcularMontoACobrar(
+                $recepcion,
+                $request->boolean('ticket_perdido'),
+                (float) ($datos['descuento'] ?? 0)
+            );
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Importe calculado correctamente.',
+                'data' => [
+                    'recepcion_id' => $recepcion->id,
+                    'placa' => $recepcion->auto->placa,
+                    'minutos_estancia' => $resultado['minutos_estancia'],
+                    'subtotal' => $resultado['subtotal'],
+                    'descuento' => $resultado['descuento'],
+                    'ticket_perdido' => $resultado['ticket_perdido'],
+                    'multa' => $resultado['multa'],
+                    'monto_total' => $resultado['monto_total'],
+                    'cobro' => $resultado['cobro'],
+                ],
+            ]);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+    }
+
+    
+    public function confirmar(
+    Request $request,
+    Recepcion $recepcion,
+    FacturaService $facturaService,
+    RecepcionService $recepcionService
+): JsonResponse {
+    $datos = $request->validate([
+        'ticket_perdido' => ['required', 'boolean'],
+        'descuento' => ['nullable', 'numeric', 'min:0'],
+        'metodo_pago' => [
+            'required',
+            'in:efectivo,tarjeta,transferencia,pago_movil',
+        ],
+        'nit_cliente' => ['nullable', 'string', 'max:30'],
+        'razon_social_cliente' => ['nullable', 'string', 'max:255'],
+    ]);
+
+    try {
+        $factura = DB::transaction(function () use (
+            $recepcion,
+            $datos,
+            $facturaService,
+            $recepcionService
+        ) {
+            $recepcionActual = Recepcion::lockForUpdate()
+                ->findOrFail($recepcion->id);
+
+            if ($recepcionActual->estado !== 'activo') {
+                throw new \Exception(
+                    'La recepción ya no está activa.'
+                );
+            }
+
+            $recepcionActual->load('auto');
+
+            if (
+                !$recepcionActual->auto ||
+                $recepcionActual->auto->categoria_parqueo !== 'cliente'
+            ) {
+                throw new \Exception(
+                    'Solo se pueden cobrar vehículos de clientes.'
+                );
+            }
+
+            $usuarioId = (int) auth()->id();
+
+           
+            $recepcionService->registrarSalida(
+                $recepcionActual,
+                $usuarioId,
+                $usuarioId
+            );
+
+            
+            $datoCobro = $facturaService->registrarCobro(
+                $recepcionActual,
+                (bool) $datos['ticket_perdido'],
+                (float) ($datos['descuento'] ?? 0),
+                $datos['metodo_pago']
+            );
+
+          
+            return $facturaService->generarFacturaDelCobro(
+                $recepcionActual,
+                $datoCobro,
+                [
+                    'nit_cliente' => $datos['nit_cliente'] ?? null,
+                    'razon_social_cliente' =>
+                        $datos['razon_social_cliente'] ?? null,
+                ],
+                $usuarioId
+            );
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Pago registrado y factura generada correctamente.',
+            'data' => [
+                'factura_id' => $factura->id,
+                'numero' => $factura->numero,
+                'recepcion_id' => $factura->recepcion_id,
+                'monto_total' => $factura->monto_total,
+                'metodo_pago' => $factura->metodo_pago,
+                'estado' => $factura->estado,
+            ],
+        ]);
+
+    } catch (\Throwable $e) {
+        return response()->json([
+            'success' => false,
+            'message' => $e->getMessage(),
+        ], 422);
+    }
+}
+}

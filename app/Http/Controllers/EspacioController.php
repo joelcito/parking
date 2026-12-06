@@ -69,24 +69,35 @@ class EspacioController extends Controller
         ]);
     }
 
-    public function cambiarEstado(Request $request, Espacio $espacio): JsonResponse
-    {
-        $datos = $request->validate([
-            'estado' => 'required|in:disponible,mantenimiento,inactivo',
-        ]);
+   
+    
+public function cambiarEstado(Request $request, Espacio $espacio): JsonResponse
+{
+    
+    $datos = $request->validate([
+        'estado' => 'required|in:disponible,reservado,mantenimiento,inactivo',
+        'propietario_nombre' => 'required_if:estado,reservado|nullable|string|max:150',
+        'placa_reservada' => 'nullable|string|max:20',
+    ]);
 
-        $espacio = $this->espacioService->cambiarEstado(
-            $espacio,
-            $datos['estado'],
-            auth()->id()
-        );
+    $espacio = $this->espacioService->cambiarEstado(
+        $espacio,
+        $datos['estado'],
+        auth()->id(),
+        [
+            'propietario_nombre' => $datos['propietario_nombre'] ?? null,
+            'placa_reservada' => $datos['placa_reservada'] ?? null,
+        ]
+    );
 
-        return response()->json([
-            'estado' => true,
-            'message' => 'Estado del espacio actualizado correctamente.',
-            'espacio' => $espacio,
-        ]);
-    }
+    return response()->json([
+        'estado' => true,
+        'message' => 'Estado del espacio actualizado correctamente.',
+        'espacio' => $espacio,
+    ]);
+}
+
+
 
     public function destroy(Espacio $espacio): JsonResponse
     {

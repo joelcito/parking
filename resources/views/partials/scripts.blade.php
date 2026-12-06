@@ -5,3 +5,4 @@
 <script src="{{ asset('assets/plugins/select2/i18n/es.js') }}"></script>
 <script src="{{ asset('assets/plugins/sweetalert2/sweetalert2.min.js') }}"></script>
 <script src="{{ asset('assets/parqueo/js/app.js') }}"></script>
+

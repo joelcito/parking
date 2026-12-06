@@ -39,7 +39,9 @@
 
 @push('scripts')
 <script>
-   function abrirConfiguracionCobro(tipo) {
+   
+
+function abrirConfiguracionCobro(tipo) {
     const contenido = window.Parqueo.openModal('configuracion-cobro');
     if (!contenido) return;
 
@@ -59,20 +61,17 @@
 
         if (!datos) {
             contenido.find('[name="minutos_tolerancia"]').val(10);
-            contenido.find('[name="modalidad_cobro"]').val('fraccion');
-            contenido.find('[name="minutos_fraccion"]').val(60);
-            contenido.find('[name="tarifa_diaria"]').val('');
+            contenido.find('[name="tarifa_diaria"]').val(0);
             contenido.find('[name="recargo_ticket_extraviado"]').val(0);
             contenido.find('[name="estado"]').val('1');
             return;
         }
 
         contenido.find('[name="minutos_tolerancia"]').val(datos.minutos_tolerancia);
-        contenido.find('[name="modalidad_cobro"]').val(datos.modalidad_cobro);
-        contenido.find('[name="minutos_fraccion"]').val(datos.minutos_fraccion);
         contenido.find('[name="tarifa_diaria"]').val(datos.tarifa_diaria);
         contenido.find('[name="recargo_ticket_extraviado"]').val(datos.recargo_ticket_extraviado);
         contenido.find('[name="estado"]').val(datos.estado ? '1' : '0');
+
     }).fail(xhr => {
         window.Parqueo.notify(
             xhr.responseJSON?.message || 'No se pudo cargar la configuración.',
@@ -80,6 +79,39 @@
         );
     });
 }
+
+function guardarConfiguracionCobro(event) {
+    event.preventDefault();
+
+    const form = document.getElementById('configuracion-cobro-form');
+
+    if (!form.reportValidity()) return;
+
+    const datos = Object.fromEntries(new FormData(form).entries());
+    datos.estado = datos.estado === '1' ? 1 : 0;
+
+    window.Parqueo.request({
+        url: '/parqueo/configuracion-cobro',
+        method: 'POST',
+        data: datos
+    }).done(response => {
+        window.Parqueo.notify(
+            response.message || 'Configuración guardada correctamente.',
+            'success'
+        );
+
+        window.Parqueo.closeModal();
+
+    }).fail(xhr => {
+        console.error('Error al guardar configuración:', xhr.responseJSON);
+
+        window.Parqueo.notify(
+            xhr.responseJSON?.message || 'No se pudo guardar la configuración.',
+            'error'
+        );
+    });
+}
+
 
 function guardarConfiguracionCobro(event) {
     event.preventDefault();

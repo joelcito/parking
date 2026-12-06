@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
+
 class Auto extends Model
 {
     use SoftDeletes;
@@ -14,14 +15,15 @@ class Auto extends Model
     protected $table = 'autos';
 
     protected $fillable = [
-        'placa',
-        'tipo',
-        'categoria_parqueo',
-        'estado',
-        'usuario_creador_id',
-        'usuario_modificador_id',
-        'usuario_eliminador_id',
-    ];
+    'persona_id',
+    'placa',
+    'tipo',
+    'categoria_parqueo',
+    'estado',
+    'usuario_creador_id',
+    'usuario_modificador_id',
+    'usuario_eliminador_id',
+];
 
     protected $casts = [
         'tipo' => 'string',
@@ -58,4 +60,10 @@ class Auto extends Model
     {
         return $this->belongsTo(Usuario::class, 'usuario_eliminador_id');
     }
-}
+
+    public function persona(): BelongsTo
+    {
+        return $this->belongsTo(Persona::class, 'persona_id');
+    }
+
+    }

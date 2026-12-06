@@ -19,9 +19,7 @@ class TarifarioController extends Controller
         $this->tarifarioService = $tarifarioService;
     }
 
-    /**
-     * Mostrar el listado de tarifas.
-     */
+    
     public function index(): JsonResponse
     {
         return response()->json([
@@ -30,9 +28,7 @@ class TarifarioController extends Controller
         ]);
     }
 
-    /**
-     * Obtener una tarifa específica.
-     */
+    
     public function show(Tarifario $tarifario): JsonResponse
     {
         return response()->json([
@@ -41,9 +37,7 @@ class TarifarioController extends Controller
         ]);
     }
 
-    /**
-     * Registrar una tarifa.
-     */
+   
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -114,9 +108,7 @@ class TarifarioController extends Controller
         }
     }
 
-    /**
-     * Eliminar lógicamente una tarifa.
-     */
+   
     public function destroy(Request $request, Tarifario $tarifario): JsonResponse
     {
         try {
@@ -138,9 +130,7 @@ class TarifarioController extends Controller
         }
     }
 
-    /**
-     * Listar tarifas eliminadas.
-     */
+  
     public function eliminadas(): JsonResponse
     {
         return response()->json([
@@ -152,9 +142,7 @@ class TarifarioController extends Controller
         ]);
     }
 
-    /**
-     * Restaurar una tarifa eliminada.
-     */
+    
     public function restaurar(int $id): JsonResponse
     {
         try {
@@ -181,9 +169,7 @@ class TarifarioController extends Controller
         }
     }
 
-    /**
-     * Consultar tarifa según vehículo y duración.
-     */
+  
     public function calcular(Request $request): JsonResponse
     {
         $validated = $request->validate([

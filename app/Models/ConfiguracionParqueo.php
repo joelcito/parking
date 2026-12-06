@@ -11,12 +11,17 @@ class ConfiguracionParqueo extends Model
 
     protected $fillable = [
         'nombre_comercial',
-        'identificacion_fiscal',
+        'nit',
+        'razon_social',
         'direccion',
         'moneda',
         'simbolo_moneda',
         'hora_apertura',
         'hora_cierre',
+        'api_key',
+        'codigo_sistema',
+        'codigo_cafc',
+        'modalidad',
         'estado',
         'usuario_creador_id',
         'usuario_modificador_id',

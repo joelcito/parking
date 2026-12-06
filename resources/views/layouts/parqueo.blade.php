@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="{{ asset('assets/plugins/bootstrap/modal.min.css') }}">
     <link rel="stylesheet" href="{{ asset('assets/plugins/datatables/dataTables.dataTables.min.css') }}">
     <link rel="stylesheet" href="{{ asset('assets/plugins/select2/select2.min.css') }}">
-    <link rel="stylesheet" href="{{ asset('assets/parqueo/css/styles.css') }}">
+    <link rel="stylesheet" href="{{ asset('assets/parqueo/css/styles.css') }}?v={{ filemtime(public_path('assets/parqueo/css/styles.css')) }}">
     <link rel="stylesheet" href="{{ asset('assets/parqueo/css/plugins.css') }}">
     <link rel="stylesheet" href="{{ asset('assets/plugins/sweetalert2/sweetalert2.min.css') }}">
     <link rel="stylesheet" href="{{ asset('assets/plugins/fontawesome/css/all.min.css') }}">

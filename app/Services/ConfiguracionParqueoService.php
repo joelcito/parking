@@ -23,6 +23,7 @@ class ConfiguracionParqueoService
             }
 
             $datos['usuario_modificador_id'] = $usuarioId;
+            $datos['modalidad'] = $datos['modalidad'] === 'ONLINE';
 
             $configuracion->fill($datos);
             $configuracion->save();

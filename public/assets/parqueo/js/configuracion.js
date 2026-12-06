@@ -8,8 +8,8 @@
 
         if (!$form.length) return;
 
-        const urlDatos = '/parqueo/configuracion/datos';
-        const urlGuardar = '/parqueo/configuracion';
+        const urlDatos   = $form.data('url-datos');
+        const urlGuardar = $form.data('url-guardar');
 
         const simbolos = {
             BOB: 'Bs',
@@ -36,13 +36,18 @@
                 if (!config) return;
 
                 $form.find('[name="nombre_comercial"]').val(config.nombre_comercial);
-                $form.find('[name="identificacion_fiscal"]').val(config.identificacion_fiscal);
+                $form.find('[name="nit"]').val(config.nit);
                 $form.find('[name="direccion"]').val(config.direccion);
                 $form.find('[name="moneda"]').val(config.moneda);
                 $form.find('[name="simbolo_moneda"]').val(config.simbolo_moneda);
                 $form.find('[name="hora_apertura"]').val(config.hora_apertura?.substring(0, 5) || '');
                 $form.find('[name="hora_cierre"]').val(config.hora_cierre?.substring(0, 5) || '');
                 $form.find('[name="estado"]').val(String(Number(config.estado)));
+                $form.find('[name="razon_social"]').val(config.razon_social);
+                $form.find('[name="codigo_sistema"]').val(config.codigo_sistema);
+                $form.find('[name="codigo_cafc"]').val(config.codigo_cafc);
+                $form.find('[name="api_token"]').val(config.api_key);
+                $('#modalidad').val(config.modalidad ? 'ONLINE' : 'OFFLINE');
             })
             .fail(function () {
                 notify('No se pudo cargar la configuración del parqueo.', 'error');

@@ -11,10 +11,10 @@
             <div class="card-title">Datos del establecimiento</div>
         </div>
 
-        <form id="config-form" class="card-body">
+        <form id="config-form" class="card-body" data-url-datos="{{ route('configuracion.show') }}" data-url-guardar="{{ route('configuracion.update') }}">
             @csrf
 
-            <div class="form-row">
+            <div class="form-row configuracion-datos-generales">
                 <div>
                     <label for="nombre-comercial">Nombre comercial *</label>
                     <input
@@ -28,17 +28,49 @@
                 </div>
 
                 <div>
-                    <label for="identificacion-fiscal">Identificación fiscal (NIT)</label>
+                    <label for="razon_social">Razón social</label>
                     <input
-                        id="identificacion-fiscal"
-                        name="identificacion_fiscal"
+                        id="razon_social"
+                        name="razon_social"
+                        class="input"
+                        maxlength="50"
+                        placeholder="Ingrese la razón social"
+                    >
+                </div>
+                <div>
+                    <label for="nit">Identificación fiscal (NIT)</label>
+                    <input
+                        id="nit"
+                        name="nit"
                         class="input"
                         maxlength="50"
                         placeholder="Ingrese el NIT"
                     >
                 </div>
             </div>
-
+            <div class="form-row configuracion-datos-generales">
+                <div>
+                    <label for="codigo_sistema">Codigo de Sistema</label>
+                    <input id="codigo_sistema" name="codigo_sistema" class="input" maxlength="50" placeholder="Ingrese el Codigo de sistema" >
+                </div>
+                <div>
+                    <label for="codigo_cafc">Codigo de Cafc</label>
+                    <input id="codigo_cafc" name="codigo_cafc" class="input" maxlength="50" placeholder="Ingrese el codigo Cafc" >
+                </div>
+                <div>
+                    <label for="modalidad">Modalidad</label>
+                    <select name="modalidad" id="modalidad" class="input">
+                        <option value="ONLINE">En linea</option>
+                        <option value="OFFLINE">Fuera de Linea</option>
+                    </select>
+                </div>
+            </div>
+            <div class="form-row">
+                <div>
+                    <label for="api_token">Api Key</label>
+                    <input id="api_token" name="api_token" class="input" maxlength="50" placeholder="Ingrese el Api Key" >
+                </div>
+            </div>
             <div class="form-row">
                 <div>
                     <label for="direccion">Dirección</label>

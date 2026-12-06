@@ -20,10 +20,31 @@ class ConfiguracionParqueoRequest extends FormRequest
                 'string',
                 'max:150',
             ],
-            'identificacion_fiscal' => [
+            'nit' => [
                 'nullable',
                 'string',
                 'max:50',
+            ],
+            'razon_social' => [
+                'nullable',
+                'string',
+                'max:255',
+            ],
+            'codigo_sistema' => [
+                'nullable',
+                'string',
+            ],
+            'codigo_cafc' => [
+                'nullable',
+                'string',
+            ],
+            'api_token' => [
+                'nullable',
+                'string',
+            ],
+            'modalidad' => [
+                'required',
+                'string',
             ],
             'direccion' => [
                 'nullable',

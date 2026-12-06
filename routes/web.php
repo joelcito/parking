@@ -1,20 +1,20 @@
 <?php
 
+use App\Http\Controllers\AsignacionEspacioController;
+use App\Http\Controllers\AutoController;
+use App\Http\Controllers\CobroController;
+use App\Http\Controllers\ConfiguracionCobroController;
+use App\Http\Controllers\ConfiguracionParqueoController;
+use App\Http\Controllers\EspacioController;
 use App\Http\Controllers\ParkingController;
-use App\Http\Controllers\UsuarioController;
+use App\Http\Controllers\PersonaController;
+use App\Http\Controllers\PisoController;
+use App\Http\Controllers\RecepcionController;
 use App\Http\Controllers\RolController;
+use App\Http\Controllers\TarifarioController;
+use App\Http\Controllers\UsuarioController;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
-use App\Http\Controllers\TarifarioController;
-use App\Http\Controllers\ConfiguracionCobroController;
-use App\Http\Controllers\PisoController;
-use App\Http\Controllers\EspacioController;
-use App\Http\Controllers\ConfiguracionParqueoController;
-use App\Http\Controllers\RecepcionController;
-use App\Http\Controllers\PersonaController;
-use App\Http\Controllers\AutoController;
-use App\Http\Controllers\AsignacionEspacioController;
-use App\Http\Controllers\CobroController;
 
 Auth::routes([
     'register' => false,
@@ -41,7 +41,7 @@ Route::middleware('auth')->group(function (): void {
         Route::put('/parqueo/roles/{rol}/permisos', [RolController::class, 'actualizarPermisos'])->name('roles.permisos.actualizar');
     });
 
-    Route::middleware('permiso:gestionar_configuracion')->prefix('parqueo/configuracion-cobro') ->name('configuracion-cobro.')->group(function () {
+    Route::middleware('permiso:gestionar_configuracion')->prefix('parqueo/configuracion-cobro')->name('configuracion-cobro.')->group(function () {
         Route::get('/datos', [ConfiguracionCobroController::class, 'index'])->name('index');
         Route::get('/{tipo}', [ConfiguracionCobroController::class, 'show'])->name('show');
         Route::post('/', [ConfiguracionCobroController::class, 'store'])->name('store');
@@ -60,7 +60,7 @@ Route::middleware('auth')->group(function (): void {
         Route::get('/{tarifario}', [TarifarioController::class, 'show'])->name('show');
         Route::put('/{tarifario}', [TarifarioController::class, 'update'])->name('update');
         Route::delete('/{tarifario}', [TarifarioController::class, 'destroy'])->name('destroy');
-        });
+    });
 
     // Módulos generales
     Route::get('/parqueo/{module?}', [ParkingController::class, 'index'])->name('parking.index');
@@ -89,35 +89,34 @@ Route::middleware('auth')->group(function (): void {
         });
     });
 
+    Route::prefix('parqueo/configuracion')->middleware('permiso:gestionar_configuracion')->name('configuracion.')
+        ->controller(ConfiguracionParqueoController::class)
+        ->group(function () {
+            Route::get('/datos', 'show')->name('show');
+            Route::put('/', 'update')->name('update');
+        });
 
-        Route::prefix('parqueo/configuracion')->middleware('permiso:gestionar_configuracion')->name('configuracion.')
-                ->controller(ConfiguracionParqueoController::class)
-                ->group(function () {
-                    Route::get('/datos', 'show')->name('show');
-                    Route::put('/', 'update')->name('update');
-                });
+    // Recepción de vehículos
+    // Recepción de vehículos
+    Route::prefix('parqueo/recepcion')
+        ->name('recepcion.')
+        ->controller(RecepcionController::class)
+        ->group(function () {
+            Route::get('/datos', 'index')->name('index');
 
-                // Recepción de vehículos
-        // Recepción de vehículos
-Route::prefix('parqueo/recepcion')
-    ->name('recepcion.')
-    ->controller(RecepcionController::class)
-    ->group(function () {
-        Route::get('/datos', 'index')->name('index');
+            Route::get('/espacios-disponibles', 'espaciosDisponibles')
+                ->name('espacios.disponibles');
 
-        Route::get('/espacios-disponibles', 'espaciosDisponibles')
-            ->name('espacios.disponibles');
+            Route::get('/espacios-reservados', 'espaciosReservados')
+                ->name('espacios.reservados');
 
-        Route::get('/espacios-reservados', 'espaciosReservados')
-            ->name('espacios.reservados');
+            Route::post('/ingresos', 'store')->name('store');
 
-        Route::post('/ingresos', 'store')->name('store');
+            Route::get('/vehiculo-por-placa', 'consultarPorPlaca')
+                ->name('vehiculo.placa');
+        });
 
-        Route::get('/vehiculo-por-placa', 'consultarPorPlaca')
-            ->name('vehiculo.placa');
-    });
-
-       Route::prefix('parqueo/personas')->middleware('permiso:gestionar_personas')->name('personas.')
+    Route::prefix('parqueo/personas')->middleware('permiso:gestionar_personas')->name('personas.')
         ->controller(PersonaController::class)
         ->group(function () {
             Route::get('/datos', 'index')->name('index');
@@ -127,37 +126,36 @@ Route::prefix('parqueo/recepcion')
             Route::patch('/{id}/estado', 'cambiarEstado')->name('estado');
         });
 
-        // Vehículos
-        Route::prefix('parqueo/autos')->middleware('permiso:gestionar_autos')->name('autos.')->controller(AutoController::class)
-            ->group(function () {
-                Route::get('/datos', 'index')->name('index');
-                Route::post('/', 'store')->name('store');
-                Route::get('/{id}', 'show')->name('show');
-                Route::put('/{id}', 'update')->name('update');
-                Route::patch('/{id}/estado', 'cambiarEstado')->name('estado');
-            });
+    // Vehículos
+    Route::prefix('parqueo/autos')->middleware('permiso:gestionar_autos')->name('autos.')->controller(AutoController::class)
+        ->group(function () {
+            Route::get('/datos', 'index')->name('index');
+            Route::post('/', 'store')->name('store');
+            Route::get('/{id}', 'show')->name('show');
+            Route::put('/{id}', 'update')->name('update');
+            Route::patch('/{id}/estado', 'cambiarEstado')->name('estado');
+        });
 
-            // Asignaciones permanentes de espacios
-        Route::prefix('parqueo/asignaciones')->middleware('permiso:gestionar_asignaciones')->name('asignaciones.')
-            ->controller(AsignacionEspacioController::class)
-            ->group(function () {
-                Route::get('/datos', 'index')->name('index');
-                Route::get('/vehiculos-disponibles', 'vehiculosDisponibles')->name('vehiculos.disponibles');
-                Route::get('/espacios-disponibles', 'espaciosDisponibles')->name('espacios.disponibles');
-                Route::post('/', 'store')->name('store');
-                Route::get('/{id}', 'show')->name('show');
-                Route::patch('/{id}/finalizar', 'finalizar')->name('finalizar');
-                Route::patch('/{id}/espacio', 'cambiarEspacio')->name('cambiar.espacio');
-            });
+    // Asignaciones permanentes de espacios
+    Route::prefix('parqueo/asignaciones')->middleware('permiso:gestionar_asignaciones')->name('asignaciones.')
+        ->controller(AsignacionEspacioController::class)
+        ->group(function () {
+            Route::get('/datos', 'index')->name('index');
+            Route::get('/vehiculos-disponibles', 'vehiculosDisponibles')->name('vehiculos.disponibles');
+            Route::get('/espacios-disponibles', 'espaciosDisponibles')->name('espacios.disponibles');
+            Route::post('/', 'store')->name('store');
+            Route::get('/{id}', 'show')->name('show');
+            Route::patch('/{id}/finalizar', 'finalizar')->name('finalizar');
+            Route::patch('/{id}/espacio', 'cambiarEspacio')->name('cambiar.espacio');
+        });
 
-                // Cobros y salidas
-        Route::prefix('parqueo/cobros')
-            ->name('cobros.')
-            ->controller(CobroController::class)
-            ->group(function () {
-                Route::get('/{recepcion}/calcular', 'calcular')->name('calcular');
-                Route::post('/{recepcion}/confirmar', 'confirmar')->name('confirmar');
-            });
-
+    // Cobros y salidas
+    Route::prefix('parqueo/cobros')
+        ->name('cobros.')
+        ->controller(CobroController::class)
+        ->group(function () {
+            Route::get('/{recepcion}/calcular', 'calcular')->name('calcular');
+            Route::post('/{recepcion}/confirmar', 'confirmar')->name('confirmar');
+        });
 
 });

@@ -11,10 +11,16 @@ return new class extends Migration
      */
     public function up(): void
     {
-       Schema::create('configuracion_parqueos', function (Blueprint $table) {
+        Schema::create('configuracion_parqueos', function (Blueprint $table) {
             $table->id();
             $table->string('nombre_comercial', 150);
-            $table->string('identificacion_fiscal', 50)->nullable();
+            $table->string('nit', 50)->nullable();
+            $table->string('razon_social', 50)->nullable();
+            $table->string('codigo_sistema', 50)->nullable();
+            $table->string('codigo_cafc', 50)->nullable();
+            $table->boolean('modalidad')->default(true);
+            $table->text('api_token')->nullable();
+            $table->string('logo')->nullable();
             $table->string('direccion', 255)->nullable();
             $table->string('moneda', 3)->default('BOB');
             $table->string('simbolo_moneda', 10)->default('Bs');

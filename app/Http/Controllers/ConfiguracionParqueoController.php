@@ -22,9 +22,8 @@ class ConfiguracionParqueoController extends Controller
         ]);
     }
 
-    public function update(
-        ConfiguracionParqueoRequest $request
-    ): JsonResponse {
+    public function update(ConfiguracionParqueoRequest $request): JsonResponse
+    {
         $configuracion = $this->configuracionService->guardar(
             $request->validated(),
             auth()->id()

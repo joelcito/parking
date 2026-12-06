@@ -68,7 +68,7 @@
             <div class="form-row">
                 <div>
                     <label for="api_token">Api Key</label>
-                    <input id="api_token" name="api_token" class="input" maxlength="50" placeholder="Ingrese el Api Key" >
+                    <input id="api_token" name="api_token" class="input" placeholder="Ingrese el Api Key" >
                 </div>
             </div>
             <div class="form-row">

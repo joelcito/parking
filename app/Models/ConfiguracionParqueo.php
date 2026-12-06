@@ -18,7 +18,7 @@ class ConfiguracionParqueo extends Model
         'simbolo_moneda',
         'hora_apertura',
         'hora_cierre',
-        'api_key',
+        'api_token',
         'codigo_sistema',
         'codigo_cafc',
         'modalidad',

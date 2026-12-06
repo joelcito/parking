@@ -46,7 +46,7 @@
                 $form.find('[name="razon_social"]').val(config.razon_social);
                 $form.find('[name="codigo_sistema"]').val(config.codigo_sistema);
                 $form.find('[name="codigo_cafc"]').val(config.codigo_cafc);
-                $form.find('[name="api_token"]').val(config.api_key);
+                $form.find('[name="api_token"]').val(config.api_token);
                 $('#modalidad').val(config.modalidad ? 'ONLINE' : 'OFFLINE');
             })
             .fail(function () {

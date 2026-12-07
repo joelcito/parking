@@ -22,13 +22,9 @@
                     <td>{{ $sucursal['estado'] }}</td>
                     <td>
                         <div class="sucursal-acciones">
+                            <button class="button sucursal-accion" type="button" onclick="modalPuntoVentas('{{ $sucursal->id }}')" aria-label="Ver puntos de venta" title="Ver puntos de venta">@include('partials.icon', ['name' => 'home'])</button>
                             <button class="button sucursal-accion sucursal-accion-editar" type="button" onclick='editarSucursal(@json($sucursal))' aria-label="Editar sucursal" title="Editar">@include('partials.icon', ['name' => 'edit'])</button>
-                            <button class="button sucursal-accion sucursal-accion-eliminar" type="button"
-                                    aria-label="Eliminar sucursal" title="Eliminar"
-                                    data-sucursal-id="{{ $sucursal->id }}" data-sucursal-nombre="{{ $sucursal->nombre }}"
-                                    onclick="eliminar(this.dataset.sucursalId, this.dataset.sucursalNombre)">
-                                @include('partials.icon', ['name' => 'delete'])
-                            </button>
+                            <button class="button sucursal-accion sucursal-accion-eliminar" type="button" aria-label="Eliminar sucursal" title="Eliminar" data-sucursal-id="{{ $sucursal->id }}" data-sucursal-nombre="{{ $sucursal->nombre }}" onclick="eliminar(this.dataset.sucursalId, this.dataset.sucursalNombre)">@include('partials.icon', ['name' => 'delete'])</button>
                         </div>
                     </td>
                 </tr>

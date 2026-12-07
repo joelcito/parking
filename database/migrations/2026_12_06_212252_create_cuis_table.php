@@ -27,6 +27,7 @@ return new class extends Migration
             $table->string('codigo')->nullable();
             $table->timestamp('fechaVigencia')->nullable();
             $table->string('codigo_ambiente')->nullable();
+            $table->string('version')->nullable();
 
             $table->string('estado')->nullable();
             $table->datetime('deleted_at')->nullable();

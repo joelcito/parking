@@ -58,6 +58,16 @@
             </div>
         </form>
     </template>
+
+    <template id="demo-puntos-venta">
+        <div class="modal-header">
+            <h2>Puntos de venta</h2>
+            <button class="close" type="button" data-action="close" aria-label="Cerrar">×</button>
+        </div>
+        <div class="modal-body">
+            <div id="listado-puntos-venta"></div>
+        </div>
+    </template>
 @endsection
 
 @push('scripts')
@@ -113,15 +123,6 @@
         }
 
         function ajaxListado(){
-            // Mostrar SweetAlert2 antes de enviar la solicitud
-            // Swal.fire({
-            //     title: 'Generando Listado...',
-            //     text: 'Por favor espera mientras generamos el listado.',
-            //     allowOutsideClick: false, // Evitar que se cierre al hacer clic fuera
-            //     didOpen: () => {
-            //         Swal.showLoading(); // Mostrar el spinner de carga
-            //     }
-            // });
 
             let datos = {};
             $.ajax({
@@ -214,6 +215,97 @@
                     });
                 }
             });
+        }
+
+        function modalPuntoVentas(sucursal) {
+            $.ajax({
+                url: "{{ route('sucursal.ajaxPuntoVentas') }}",
+                method: "POST",
+                dataType: "json",
+                data: { sucursal },
+                success: function (resultado) {
+                    if (!resultado.estado) {
+                        Parqueo.notify(resultado.mensaje || 'No se pudieron cargar los puntos de venta.', 'error');
+                        return;
+                    }
+
+                    const $contenido = Parqueo.openModal('puntos-venta');
+                    const $listado = $contenido.find('#listado-puntos-venta');
+                    $listado.html(resultado.data.listado);
+                    Parqueo.initWidgets($listado);
+
+                    const tabla = $listado.find('table[data-datatable]').DataTable();
+                    $contenido.closest('.modal').one('hide.bs.modal', function () {
+                        tabla.destroy();
+                    });
+                },
+                error: function (xhr) {
+                    Parqueo.notify(xhr.responseJSON?.message || 'No se pudieron cargar los puntos de venta.', 'error');
+                }
+            });
+        }
+
+        function cuis(punto){
+            Swal.fire({
+                icon: 'warning',
+                title: '¿Estás seguro de generar el CUIS?',
+                text: `Ya no podra revertir eso`,
+                showCancelButton: true,
+                confirmButtonText: 'Sí, generar',
+                cancelButtonText: 'Cancelar',
+                confirmButtonColor: '#b91c1c',
+                focusCancel: true
+            }).then(function (resultado) {
+                if (resultado.isConfirmed) {
+                    $.ajax({
+                        url: "{{ route('sucursal.ajaxGeneraCuis') }}",
+                        method: "POST",
+                        dataType: "json",
+                        data: {
+                            punto:punto
+                        },
+                        success: function (respuesta) {
+                            if (respuesta.estado == 'success') {
+                                Swal.fire({
+                                    icon: "success",
+                                    title: "Se se genero con exito",
+                                    text: respuesta.text
+                                });
+
+                                Parqueo.closeModal();
+
+                                ajaxListado();
+                            } else {
+                                Swal.fire({
+                                    icon: "warning",
+                                    title: "No se pudo registrar",
+                                    text: JSON.stringify(respuesta)
+                                });
+                            }
+                        },
+                        error: function (xhr) {
+                            const respuesta = xhr.responseJSON;
+                            const errores = respuesta?.errors
+                                ? Object.values(respuesta.errors).flat().join("\n")
+                                : respuesta?.message || "No se pudo guardar la sucursal.";
+
+                            Swal.fire({
+                                icon: "error",
+                                title: "Error al guardar",
+                                text: errores
+                            });
+                        }
+                    });
+                }
+            });
+        }
+
+        function actividadesEconomicas(punto){
+
+        }
+
+        function productosServicios(punto){
+
         }
     </script>
 @endpush

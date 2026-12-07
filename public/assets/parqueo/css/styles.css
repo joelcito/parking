@@ -8,6 +8,17 @@
     color: #b91c1c;
 }
 
+.badge.yellow {
+    background: #fef3c7;
+    color: #854d0e;
+}
+
+#modal .modal-dialog:has(#listado-puntos-venta) {
+    width: calc(100% - 2rem);
+    max-width: 1120px;
+    margin-inline: auto;
+}
+
 .sucursal-acciones {
     display: flex;
     gap: 6px;
@@ -31,6 +42,12 @@
     color: #b91c1c;
     background: #fee2e2;
     border-color: #fca5a5;
+}
+
+.button.sucursal-accion-home {
+    color: #2b2626;
+    background: #fee2e2;
+    border-color: #fcf2f2;
 }
 
 .form-row.configuracion-datos-generales {

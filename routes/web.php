@@ -11,6 +11,7 @@ use App\Http\Controllers\PersonaController;
 use App\Http\Controllers\PisoController;
 use App\Http\Controllers\RecepcionController;
 use App\Http\Controllers\RolController;
+use App\Http\Controllers\SucursalController;
 use App\Http\Controllers\TarifarioController;
 use App\Http\Controllers\UsuarioController;
 use Illuminate\Support\Facades\Auth;
@@ -64,6 +65,13 @@ Route::middleware('auth')->group(function (): void {
 
     // Módulos generales
     Route::get('/parqueo/{module?}', [ParkingController::class, 'index'])->name('parking.index');
+
+    Route::prefix('sucursal')->middleware('permiso:gestionar_configuracion')->group(function (): void {
+        Route::get('/listado', [SucursalController::class, 'listado'])->name('sucursal.listado');
+        Route::post('/guardar', [SucursalController::class, 'guardar'])->name('sucursal.guardar');
+        Route::post('/ajaxListado', [SucursalController::class, 'ajaxListado'])->name('sucursal.ajaxListado');
+        Route::post('/eliminar', [SucursalController::class, 'eliminar'])->name('sucursal.eliminar');
+    });
 
     // Pisos y espacios
     Route::prefix('parqueo')->middleware('permiso:gestionar_pisos')->group(function () {

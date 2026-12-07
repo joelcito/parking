@@ -1332,6 +1332,7 @@ class SiatController extends Controller
     }
 
 
+    */
 
     public function consultaPuntoVenta($header,$url4, $codigoAmbiente, $codigoSistema, $codigoSucursal, $scuis, $nit){
         // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!
@@ -1383,6 +1384,7 @@ class SiatController extends Controller
         return json_encode($data, JSON_UNESCAPED_UNICODE);
     }
 
+    /*
 
     public function verificarComunicacion($url1,$header){
         $wsdl = $url1;

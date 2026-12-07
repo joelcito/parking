@@ -65,6 +65,17 @@
             <button class="close" type="button" data-action="close" aria-label="Cerrar">×</button>
         </div>
         <div class="modal-body">
+            <div class="heading-actions" style="justify-content: flex-end; margin-bottom: 1rem;">
+                <button id="btn-sincronizar-puntos" class="button" type="button"
+                        onclick="sincronizarPuntoVenta(this.dataset.sucursal)">
+                    @include('partials.icon', ['name' => 'refresh'])
+                    Sincronizar puntos de venta
+                </button>
+                <button class="button primary" type="button">
+                    @include('partials.icon', ['name' => 'plus'])
+                    Agregar
+                </button>
+            </div>
             <div id="listado-puntos-venta"></div>
         </div>
     </template>
@@ -230,6 +241,7 @@
                     }
 
                     const $contenido = Parqueo.openModal('puntos-venta');
+                    $contenido.find('#btn-sincronizar-puntos').attr('data-sucursal', sucursal);
                     const $listado = $contenido.find('#listado-puntos-venta');
                     $listado.html(resultado.data.listado);
                     Parqueo.initWidgets($listado);
@@ -306,6 +318,61 @@
 
         function productosServicios(punto){
 
+        }
+
+        function sincronizarPuntoVenta(sucursal){
+            Swal.fire({
+                icon: 'warning',
+                title: '¿Estás seguro de sincronizar punto de ventas?',
+                text: `Ya no podra revertir eso`,
+                showCancelButton: true,
+                confirmButtonText: 'Sí, generar',
+                cancelButtonText: 'Cancelar',
+                confirmButtonColor: '#b91c1c',
+                focusCancel: true
+            }).then(function (resultado) {
+                if (resultado.isConfirmed) {
+                    $.ajax({
+                        url: "{{ route('sucursal.ajaxSincronizaPuntoVenta') }}",
+                        method: "POST",
+                        dataType: "json",
+                        data: {
+                            sucursal:sucursal
+                        },
+                        success: function (respuesta) {
+                            if (respuesta.estado == 'success') {
+                                Swal.fire({
+                                    icon: "success",
+                                    title: "Se se genero con exito",
+                                    text: respuesta.text
+                                });
+
+                                Parqueo.closeModal();
+
+                                ajaxListado();
+                            } else {
+                                Swal.fire({
+                                    icon: "warning",
+                                    title: "No se pudo registrar",
+                                    text: JSON.stringify(respuesta)
+                                });
+                            }
+                        },
+                        error: function (xhr) {
+                            const respuesta = xhr.responseJSON;
+                            const errores = respuesta?.errors
+                                ? Object.values(respuesta.errors).flat().join("\n")
+                                : respuesta?.message || "No se pudo guardar la sucursal.";
+
+                            Swal.fire({
+                                icon: "error",
+                                title: "Error al guardar",
+                                text: errores
+                            });
+                        }
+                    });
+                }
+            });
         }
     </script>
 @endpush

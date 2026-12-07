@@ -73,6 +73,7 @@ Route::middleware('auth')->group(function (): void {
         Route::post('/eliminar', [SucursalController::class, 'eliminar'])->name('sucursal.eliminar');
         Route::post('/ajaxPuntoVentas', [SucursalController::class, 'ajaxPuntoVentas'])->name('sucursal.ajaxPuntoVentas');
         Route::post('/ajaxGeneraCuis', [SucursalController::class, 'ajaxGeneraCuis'])->name('sucursal.ajaxGeneraCuis');
+        Route::post('/ajaxSincronizaPuntoVenta', [SucursalController::class, 'ajaxSincronizaPuntoVenta'])->name('sucursal.ajaxSincronizaPuntoVenta');
     });
 
     // Pisos y espacios

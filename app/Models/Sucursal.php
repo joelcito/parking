@@ -25,9 +25,9 @@ class Sucursal extends Model
     //     return $this->hasMany(Servicio::class, 'empresa_id', 'empresa_id')->where('tipo', 'producto');
     // }
 
-    // public function puntoVentas(){
-    //     return $this->hasMany(PuntoVenta::class);
-    // }
+    public function puntoVentas(){
+        return $this->hasMany(PuntoVenta::class);
+    }
 
     // public function movimiento(){
     //     return $this->hasMany(Movimiento::class);

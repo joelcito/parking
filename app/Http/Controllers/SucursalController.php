@@ -247,4 +247,102 @@ class SucursalController extends Controller
         return $data;
 
     }
+
+    public function ajaxSincronizaPuntoVenta(Request $request){
+        if($request->ajax()){
+
+            $sucursal_id = $request->input('sucursal');
+            $sucursal    = Sucursal::find($sucursal_id);
+            $punto_venta = PuntoVenta::where('sucursal_id', $sucursal->id)
+                                        ->where('codigoPuntoVenta',0)
+                                        ->first();
+
+            $urlApiServicioSiat = new UrlApiServicioSiat();
+            $UrlSincronizacion  = $urlApiServicioSiat->getUrlOperaciones(config('control.AMBIENTE'), config('control.MODALIDAD'), config('control.VERSION'));
+            $configuracion = ConfiguracionParqueo::find(config('control.CONFIGURACION_PARQUEO'));
+
+            $header         = $configuracion->api_token;
+            $url4           = $UrlSincronizacion->url_servicio;
+            $codigoAmbiente = config('control.AMBIENTE');
+            $codigoSistema  = $configuracion->codigo_sistema;
+            $codigoSucursal = $sucursal->codigo_sucursal;
+
+            $cuis  = $punto_venta->cuisVigente();
+
+            if($cuis){
+                $scuis = $cuis->codigo;
+                $nit   = $configuracion->nit;
+                $siat = app(SiatController::class);
+                $consultaPuntoVenta = json_decode($siat->consultaPuntoVenta(
+                    $header,
+                    $url4,
+                    $codigoAmbiente,
+                    $codigoSistema,
+                    $codigoSucursal,
+                    $scuis,
+                    $nit
+                ));
+                if($consultaPuntoVenta->estado === "success"){
+                    if($consultaPuntoVenta->resultado->RespuestaConsultaPuntoVenta->transaccion){
+                        $listaPuntosVentas = $consultaPuntoVenta->resultado->RespuestaConsultaPuntoVenta->listaPuntosVentas;
+                        if(is_array($listaPuntosVentas)){
+                            foreach ($listaPuntosVentas as $key => $value) {
+
+                                $puntoVenta = PuntoVenta::where('sucursal_id', $sucursal->id)
+                                                        ->where('codigoPuntoVenta', $value->codigoPuntoVenta)
+                                                        ->where('codigo_ambiente', config('control.AMBIENTE'))
+                                                        ->first();
+
+                                if(is_null($puntoVenta)){
+                                    $puntoVenta                     = new PuntoVenta();
+                                    $puntoVenta->usuario_creador_id = Auth::user()->id;
+                                    $puntoVenta->sucursal_id        = $sucursal->id;
+                                    $puntoVenta->codigoPuntoVenta   = $value->codigoPuntoVenta;
+                                    $puntoVenta->nombrePuntoVenta   = $value->nombrePuntoVenta;
+                                    $puntoVenta->tipoPuntoVenta     = $value->tipoPuntoVenta;
+                                    $puntoVenta->codigo_ambiente    = config('control.AMBIENTE');
+                                    $puntoVenta->save();
+                                }
+                            }
+                        }else{
+
+                            $puntoVenta = PuntoVenta::where('sucursal_id', $sucursal->id)
+                                                    ->where('codigoPuntoVenta', $listaPuntosVentas->codigoPuntoVenta)
+                                                    ->where('codigo_ambiente', config('control.AMBIENTE'))
+                                                    ->first();
+
+                            if(is_null($puntoVenta)){
+                                $puntoVenta                     = new PuntoVenta();
+                                $puntoVenta->usuario_creador_id = Auth::user()->id;
+                                $puntoVenta->sucursal_id        = $sucursal->id;
+                                $puntoVenta->codigoPuntoVenta   = $listaPuntosVentas->codigoPuntoVenta;
+                                $puntoVenta->nombrePuntoVenta   = $listaPuntosVentas->nombrePuntoVenta;
+                                $puntoVenta->tipoPuntoVenta     = $listaPuntosVentas->tipoPuntoVenta;
+                                $puntoVenta->codigo_ambiente    = config('control.AMBIENTE');
+                                $puntoVenta->save();
+                            }
+                        }
+
+                        $data['estado']  = 'success';
+                        $sucursal_id     = $sucursal->id;
+                        $puntoVentas     = PuntoVenta::where('sucursal_id', $sucursal->id)->get();
+                        $data['listado'] = view('sucursal.ajaxPuntoVentas')->with(compact('puntoVentas'))->render();
+                    }else{
+                        $data['text']    = $consultaPuntoVenta->resultado;
+                        $data['estado'] = 'error';
+                    }
+                }else{
+                    $data['text']   = $consultaPuntoVenta;
+                    $data['estado'] = 'error';
+                }
+            }else{
+                $data['text']   = "Cuis no encontrado.";
+                $data['estado'] = 'error';
+            }
+        }else{
+            $data['text']   = 'No existe';
+            $data['estado'] = 'error';
+        }
+        return $data;
+    }
 }

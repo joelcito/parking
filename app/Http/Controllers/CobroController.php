@@ -164,4 +164,64 @@ class CobroController extends Controller
         ], 422);
     }
 }
+public function registrarSalidaSinCobro(
+    Recepcion $recepcion,
+    RecepcionService $recepcionService
+): JsonResponse {
+    try {
+        $recepcionActual = DB::transaction(function () use (
+            $recepcion,
+            $recepcionService
+        ) {
+            $recepcionBloqueada = Recepcion::lockForUpdate()
+                ->findOrFail($recepcion->id);
+
+            if ($recepcionBloqueada->estado !== 'activo') {
+                throw new \Exception('La recepción ya no está activa.');
+            }
+
+            $recepcionBloqueada->load('auto');
+
+            if (
+                !$recepcionBloqueada->auto ||
+                !in_array(
+                    $recepcionBloqueada->auto->categoria_parqueo,
+                    ['propietario', 'administrativo'],
+                    true
+                )
+            ) {
+                throw new \Exception(
+                    'Esta salida sin cobro solo corresponde a propietarios y administrativos.'
+                );
+            }
+
+            $usuarioId = (int) auth()->id();
+
+            $recepcionService->registrarSalida(
+                $recepcionBloqueada,
+                $usuarioId,
+                $usuarioId
+            );
+
+            return $recepcionBloqueada->fresh(['auto', 'espacio']);
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Salida registrada correctamente. No se generó ningún cobro ni factura.',
+            'data' => [
+                'recepcion_id' => $recepcionActual->id,
+                'placa' => $recepcionActual->auto->placa,
+                'categoria_parqueo' => $recepcionActual->auto->categoria_parqueo,
+                'estado' => $recepcionActual->estado,
+                'fecha_hora_salida' => $recepcionActual->fecha_hora_salida,
+            ],
+        ]);
+    } catch (\Throwable $e) {
+        return response()->json([
+            'success' => false,
+            'message' => $e->getMessage(),
+        ], 422);
+    }
+}
 }

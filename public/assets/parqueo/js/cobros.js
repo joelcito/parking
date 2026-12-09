@@ -5,19 +5,26 @@
         const { notify, request, openModal, closeModal } = window.Parqueo;
 
         let $form = $();
-
-        const urls = {
-            calcular: function (id) {
-                return `/parqueo/cobros/${id}/calcular`;
-            },
-            confirmar: function (id) {
-                return `/parqueo/cobros/${id}/confirmar`;
-            }
-        };
-
         let recepcionActual = null;
         let consultaActual = null;
         let calculoValido = false;
+
+        // Paginación
+        let paginaActual = 1;
+        let ultimaPagina = 1;
+        let temporizadorBusqueda = null;
+
+        const urls = {
+            listado: '/parqueo/cobros',
+            calcular: id => `/parqueo/cobros/${id}/calcular`,
+            confirmar: id => `/parqueo/cobros/${id}/confirmar`,
+            salidaSinCobro: id => `/parqueo/cobros/${id}/salida-sin-cobro`
+        };
+
+        // Evitar insertar directamente texto recibido del servidor en HTML.
+        function escaparHtml(valor) {
+            return $('<div>').text(valor ?? '').html();
+        }
 
         function formatoMoneda(valor) {
             return 'Bs ' + Number(valor || 0).toLocaleString('es-BO', {
@@ -32,11 +39,9 @@
             const horas = Math.floor(minutos / 60);
             const restantes = minutos % 60;
 
-            if (horas > 0) {
-                return `${horas} h ${restantes} min`;
-            }
-
-            return `${restantes} min`;
+            return horas > 0
+                ? `${horas} h ${restantes} min`
+                : `${restantes} min`;
         }
 
         function mostrarErrores(xhr) {
@@ -53,6 +58,178 @@
                 'error'
             );
         }
+
+        // Construir las filas de la tabla.
+        function mostrarRecepciones(recepciones) {
+            const $tbody = $('#charges-tbody');
+
+            if (!recepciones || recepciones.length === 0) {
+                $tbody.html(`
+                    <tr>
+                        <td colspan="6" style="text-align:center; padding:24px;">
+                            No hay vehículos pendientes de salida.
+                        </td>
+                    </tr>
+                `);
+                return;
+            }
+
+            let html = '';
+
+            recepciones.forEach(function (recepcion) {
+                const esCliente = recepcion.categoria_parqueo === 'cliente';
+
+                const icono = recepcion.tipo === 'motocicleta'
+                    ? '🏍️'
+                    : '🚗';
+
+                const accion = esCliente
+                    ? `<button class="text-button" data-charge="${recepcion.id}">Cobrar</button>`
+                    : `<button class="text-button" data-exit-no-charge="${recepcion.id}">Registrar salida</button>`;
+
+                html += `
+                    <tr>
+                        <td>
+                            <span class="vehicle-cell">
+                                <span>${icono}</span>
+                                <span class="plate">${escaparHtml(recepcion.placa)}</span>
+                            </span>
+                        </td>
+
+                        <td>
+                            ${escaparHtml(recepcion.piso)}
+                            <span style="color:#b7bec8"> / </span>
+                            ${escaparHtml(recepcion.espacio)}
+                        </td>
+
+                        <td>${escaparHtml(recepcion.fecha_hora_ingreso)}</td>
+
+                        <td>TK-${escaparHtml(recepcion.numero_ticket)}</td>
+
+                        <td>
+                            <span class="badge">En parqueo</span>
+                        </td>
+
+                        <td>${accion}</td>
+                    </tr>
+                `;
+            });
+
+            $tbody.html(html);
+        }
+
+        // Actualizar contador y botones de paginación.
+        function actualizarPaginacion(datos) {
+            paginaActual = Number(datos.pagina_actual || 1);
+            ultimaPagina = Number(datos.ultima_pagina || 1);
+
+            $('#charge-record-count').text(
+                `Mostrando ${datos.desde || 0} a ${datos.hasta || 0} de ${datos.total || 0} registros`
+            );
+
+            if (ultimaPagina <= 1) {
+                $('#charge-pagination').empty();
+                return;
+            }
+
+            let paginas = [];
+
+            for (let i = 1; i <= ultimaPagina; i++) {
+                if (
+                    i === 1 ||
+                    i === ultimaPagina ||
+                    Math.abs(i - paginaActual) <= 1
+                ) {
+                    paginas.push(i);
+                }
+            }
+
+            let html = `
+                <button type="button"
+                    class="pagination-button"
+                    data-page="${paginaActual - 1}"
+                    ${paginaActual <= 1 ? 'disabled' : ''}>
+                    Anterior
+                </button>
+            `;
+
+            let anterior = 0;
+
+            paginas.forEach(function (pagina) {
+                if (anterior && pagina - anterior > 1) {
+                    html += `<span class="pagination-dots">...</span>`;
+                }
+
+                html += `
+                    <button type="button"
+                        class="pagination-button ${pagina === paginaActual ? 'active' : ''}"
+                        data-page="${pagina}">
+                        ${pagina}
+                    </button>
+                `;
+
+                anterior = pagina;
+            });
+
+            html += `
+                <button type="button"
+                    class="pagination-button"
+                    data-page="${paginaActual + 1}"
+                    ${paginaActual >= ultimaPagina ? 'disabled' : ''}>
+                    Siguiente
+                </button>
+            `;
+
+            $('#charge-pagination').html(html);
+        }
+
+        // Consultar registros al servidor.
+        function cargarRecepciones(pagina = 1) {
+            request({
+                url: urls.listado,
+                method: 'GET',
+                data: {
+                    page: pagina,
+                    search: $('#charge-search').val().trim(),
+                    per_page: $('#charge-per-page').val() || 5
+                }
+            })
+                .done(function (response) {
+                    mostrarRecepciones(response.recepciones);
+                    actualizarPaginacion(response.paginacion);
+                })
+                .fail(mostrarErrores);
+        }
+
+        // Búsqueda por placa.
+        $('#charge-search').on('input', function () {
+            clearTimeout(temporizadorBusqueda);
+
+            temporizadorBusqueda = setTimeout(function () {
+                cargarRecepciones(1);
+            }, 350);
+        });
+
+        // Cambiar cantidad de registros.
+        $('#charge-per-page').on('change', function () {
+            cargarRecepciones(1);
+        });
+
+        // Cambiar de página.
+        $(document).on('click', '#charge-pagination [data-page]', function () {
+            const pagina = Number($(this).data('page'));
+
+            if (
+                !pagina ||
+                pagina < 1 ||
+                pagina > ultimaPagina ||
+                pagina === paginaActual
+            ) {
+                return;
+            }
+
+            cargarRecepciones(pagina);
+        });
 
         function limpiarImportes() {
             $('#charge-duration').text('—');
@@ -104,21 +281,10 @@
                         formatoDuracion(datos.minutos_estancia)
                     );
 
-                    $('#charge-subtotal').text(
-                        formatoMoneda(datos.subtotal)
-                    );
-
-                    $('#charge-discount-display').text(
-                        formatoMoneda(datos.descuento)
-                    );
-
-                    $('#charge-surcharge').text(
-                        formatoMoneda(datos.multa)
-                    );
-
-                    $('#charge-total').text(
-                        formatoMoneda(datos.monto_total)
-                    );
+                    $('#charge-subtotal').text(formatoMoneda(datos.subtotal));
+                    $('#charge-discount-display').text(formatoMoneda(datos.descuento));
+                    $('#charge-surcharge').text(formatoMoneda(datos.multa));
+                    $('#charge-total').text(formatoMoneda(datos.monto_total));
 
                     calculoValido = true;
                 })
@@ -134,16 +300,13 @@
                 });
         }
 
-        // Abrir el modal de cobro.
+        // Abrir modal de cobro.
         $(document).on('click', '[data-charge]', function () {
-            console.log('BOTÓN COBRAR DETECTADO');
             recepcionActual = Number($(this).data('charge'));
             calculoValido = false;
 
-            // Abrir primero el modal.
             openModal('charge');
 
-            // Obtener el formulario después de abrir el modal.
             $form = $('#charge-form');
 
             if (!$form.length) {
@@ -151,42 +314,33 @@
                 return;
             }
 
-            // Limpiar los campos.
             $form[0].reset();
 
-            // Recuperar los datos de la fila seleccionada.
             const $fila = $(this).closest('tr');
 
             $('#charge-recepcion-id').val(recepcionActual);
-
             $('#charge-plate').text(
                 $fila.find('.plate').text().trim() || '—'
             );
-
             $('#charge-entry').text(
                 $fila.children('td').eq(2).text().trim() || '—'
             );
-
             $('#charge-ticket').text(
                 $fila.children('td').eq(3).text().trim() || '—'
             );
 
             limpiarImportes();
-
-            // Consultar el importe inicial.
             consultarImporte();
         });
 
-        // Actualizar el cálculo cuando cambia el ticket o descuento.
+        // Actualizar cálculo al modificar ticket o descuento.
         $(document).on(
             'change input',
             '#charge-ticket-lost, #charge-discount',
-            function () {
-                consultarImporte();
-            }
+            consultarImporte
         );
 
-        // Confirmar cobro, salida y factura.
+        // Confirmar cobro.
         $(document).on('submit', '#charge-form', function (event) {
             $form = $(this);
             event.preventDefault();
@@ -202,7 +356,6 @@
             }
 
             const $boton = $form.find('[type="submit"]');
-
             $boton.prop('disabled', true);
 
             request({
@@ -228,12 +381,11 @@
                     );
 
                     closeModal('charge');
-
                     recepcionActual = null;
                     calculoValido = false;
 
                     setTimeout(function () {
-                        window.location.reload();
+                        cargarRecepciones(paginaActual);
                     }, 800);
                 })
                 .fail(mostrarErrores)
@@ -241,5 +393,60 @@
                     $boton.prop('disabled', false);
                 });
         });
+
+        // Registrar salida sin cobro.
+        $(document).on('click', '[data-exit-no-charge]', function () {
+            const recepcionId = Number($(this).data('exit-no-charge'));
+
+            if (!recepcionId) {
+                notify('No se identificó la recepción.', 'error');
+                return;
+            }
+
+            Swal.fire({
+                title: '¿Registrar salida?',
+                text: 'Se registrará la salida sin generar cobro ni factura.',
+                icon: 'question',
+                showCancelButton: true,
+                confirmButtonText: 'Sí, registrar salida',
+                cancelButtonText: 'Cancelar',
+                reverseButtons: true
+            }).then(function (result) {
+                if (!result.isConfirmed) return;
+
+                const $boton = $(`[data-exit-no-charge="${recepcionId}"]`);
+                $boton.prop('disabled', true);
+
+                request({
+                    url: urls.salidaSinCobro(recepcionId),
+                    method: 'PATCH'
+                })
+                    .done(function (response) {
+                        if (!response.success) {
+                            notify(
+                                response.message || 'No se pudo registrar la salida.',
+                                'error'
+                            );
+                            return;
+                        }
+
+                        notify(
+                            response.message || 'Salida registrada correctamente.',
+                            'success'
+                        );
+
+                        setTimeout(function () {
+                            cargarRecepciones(paginaActual);
+                        }, 800);
+                    })
+                    .fail(mostrarErrores)
+                    .always(function () {
+                        $boton.prop('disabled', false);
+                    });
+            });
+        });
+
+        // Carga inicial.
+        cargarRecepciones(1);
     });
 })(jQuery);

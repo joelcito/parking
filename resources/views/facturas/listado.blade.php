@@ -58,10 +58,26 @@
     <section class="card">
         <div class="card-header">
             <div class="card-title">Facturas emitidas</div>
+            <div class="table-toolbar">
+    <input
+        type="search"
+        id="invoice-search"
+        placeholder="Buscar factura, cliente o placa..."
+        class="search"
+    >
+
+    <select id="invoice-per-page" aria-label="Registros por página">
+        <option value="5" selected>5</option>
+        <option value="10">10</option>
+        <option value="25">25</option>
+        <option value="50">50</option>
+        <option value="100">100</option>
+    </select>
+</div>
         </div>
 
         <div class="table-wrap">
-            <table data-datatable>
+            <table id="invoices-table">
                 <thead>
                     <tr>
                         <th>N.º FACTURA</th>
@@ -75,7 +91,7 @@
                     </tr>
                 </thead>
 
-                <tbody>
+                <tbody id="invoices-tbody">
                     @forelse ($facturas as $factura)
                         <tr>
                             <td class="plate">
@@ -128,11 +144,13 @@
             </table>
         </div>
 
-        @if ($facturas->hasPages())
-            <div class="card-footer">
-                {{ $facturas->links() }}
-            </div>
-        @endif
+        <div class="table-footer">
+        <div id="invoice-record-count">
+            Mostrando 0 a 0 de 0 registros
+        </div>
+    <div id="invoice-pagination"></div>
+</div>
+
     </section>
 @endsection
 
@@ -140,3 +158,37 @@
     @include('facturas.components.modal-invoice')
     @include('facturas.components.modal-fiscal')
 @endsection
+
+<style>
+#invoice-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 5px;
+}
+
+.pagination-button {
+    padding: 5px 9px;
+    border: 1px solid #e5e7eb;
+    border-radius: 5px;
+    background: white;
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.pagination-button.active {
+    background: #208468;
+    border-color: #208468;
+    color: white;
+}
+
+.pagination-button:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.pagination-dots {
+    font-size: 11px;
+    color: #9ca3af;
+}
+</style>

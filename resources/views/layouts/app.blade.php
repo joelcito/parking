@@ -39,5 +39,8 @@
     @if (($module ?? '') === 'cobros')
         <script src="{{ asset('assets/parqueo/js/cobros.js') }}"></script>
     @endif
+        @if (($module ?? '') === 'facturas')
+        <script src="{{ asset('assets/parqueo/js/facturas.js') }}?v={{ filemtime(public_path('assets/parqueo/js/facturas.js')) }}"></script>
+    @endif
 @endpush
 

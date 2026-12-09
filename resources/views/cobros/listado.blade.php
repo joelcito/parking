@@ -16,10 +16,26 @@
     <section class="card">
         <div class="card-header">
             <div class="card-title">Vehículos pendientes de salida</div>
+            <div class="table-toolbar">
+    <input
+        type="search"
+        id="charge-search"
+        placeholder="Buscar por placa..."
+        class="search"
+    >
+
+    <select id="charge-per-page" aria-label="Registros por página">
+        <option value="5" selected>5</option>
+        <option value="10">10</option>
+        <option value="25">25</option>
+        <option value="50">50</option>
+        <option value="100">100</option>
+    </select>
+</div>
         </div>
 
         <div class="table-wrap">
-            <table data-datatable>
+            <table id="charges-table">
                 <thead>
                     <tr>
                         <th>PLACA / VEHÍCULO</th>
@@ -31,7 +47,7 @@
                     </tr>
                 </thead>
 
-                <tbody>
+                <tbody id="charges-tbody">
                     @forelse ($recepciones as $recepcion)
                         <tr>
                             <td>
@@ -63,20 +79,20 @@
                                 <span class="badge">En parqueo</span>
                             </td>
 
-                            <td>
-                                <button
-                                    class="text-button"
-                                    data-charge="{{ $recepcion->id }}">
-                                    Cobrar
-                                </button>
-
-                                {{-- <button
-                                    class="text-button"
-                                    style="color:#98a1ae"
-                                    data-ticket="{{ $recepcion->id }}"
-                                    aria-label="Ver ticket de {{ $recepcion->auto->placa }}">
-                                    33
-                                </button> --}}
+                           <td>
+                                @if ($recepcion->auto->categoria_parqueo === 'cliente')
+                                    <button
+                                        class="text-button"
+                                        data-charge="{{ $recepcion->id }}">
+                                        Cobrar
+                                    </button>
+                                @else
+                                    <button
+                                        class="text-button"
+                                        data-exit-no-charge="{{ $recepcion->id }}">
+                                        Registrar salida
+                                    </button>
+                                @endif
                             </td>
                         </tr>
                     @empty
@@ -91,13 +107,13 @@
         </div>
 
         <div class="table-footer">
-            <span>{{ $recepciones->total() }} registros</span>
-            <span class="page-number">
-                Página {{ $recepciones->currentPage() }} de {{ $recepciones->lastPage() }}
-            </span>
-        </div>
+    <div id="charge-record-count">
+        Mostrando 0 a 0 de 0 registros
+    </div>
 
-        {{ $recepciones->links() }}
+    <div id="charge-pagination"></div>
+</div>
+
     </section>
 @endsection
 
@@ -108,4 +124,36 @@
     @include('cobros.components.modal-lost')
 @endsection
 
+<style>
+#charge-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 5px;
+}
 
+.pagination-button {
+    padding: 5px 9px;
+    border: 1px solid #e5e7eb;
+    border-radius: 5px;
+    background: white;
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.pagination-button.active {
+    background: #208468;
+    border-color: #208468;
+    color: white;
+}
+
+.pagination-button:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.pagination-dots {
+    font-size: 11px;
+    color: #9ca3af;
+}
+</style>

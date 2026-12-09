@@ -125,9 +125,7 @@ class SiatController extends Controller
         return json_encode($data, JSON_UNESCAPED_UNICODE);
     }
 
-
-
-
+    */
 
 
     // ********************* SINCRONIZACION DE CATALOGOS *********************
@@ -250,6 +248,8 @@ class SiatController extends Controller
         return json_encode($data, JSON_UNESCAPED_UNICODE);
     }
 
+    /*
+
     public function sincronizarActividades($header,$url2,$codigoAmbiente,$codigoPuntoVenta,$codigoSistema,$codigoSucursal,$scuis,$nit){
         // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!
         // $this->verificarConeccion();
@@ -365,7 +365,7 @@ class SiatController extends Controller
 
         return json_encode($data, JSON_UNESCAPED_UNICODE);
     }
-
+    */
     public function sincronizarParametricaUnidadMedida( $header, $url2, $codigoAmbiente, $codigoPuntoVenta, $codigoSistema, $codigoSucursal, $scuis, $nit){
         // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!
         // $this->verificarConeccion();
@@ -1332,7 +1332,7 @@ class SiatController extends Controller
     }
 
 
-    */
+
 
     public function consultaPuntoVenta($header,$url4, $codigoAmbiente, $codigoSistema, $codigoSucursal, $scuis, $nit){
         // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!

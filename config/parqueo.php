@@ -25,6 +25,7 @@ return [
             'configuracion' => 'Configuración',
             'configuracion-cobro' => 'Configuración de cobro',
             'sucursal' => 'Sucursales',
+            'sincronizacion' => 'Sincronización SIAT',
         ],
     ],
 
@@ -46,6 +47,7 @@ return [
         'configuracion' => 'gestionar_configuracion',
         'configuracion-cobro' => 'gestionar_configuracion',
         'sucursal' => 'gestionar_configuracion',
+        'sincronizacion' => 'gestionar_configuracion',
     ],
 
     'icons' => [
@@ -65,6 +67,7 @@ return [
         'reportes' => 'chart',
         'configuracion' => 'settings',
         'configuracion-cobro' => 'settings',
+        'sincronizacion' => 'settings',
     ],
 
 ];

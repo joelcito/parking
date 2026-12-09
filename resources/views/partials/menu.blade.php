@@ -20,7 +20,7 @@
 
                     @foreach ($itemsVisibles as $id => $label)
                         <a class="nav-link {{ $module === $id ? 'active' : '' }}"
-                        href="{{ $id === 'sucursal' ? route('sucursal.listado') : route('parking.index', $id) }}"
+                        href="{{ in_array($id, ['sucursal', 'sincronizacion'], true) ? route($id.'.listado') : route('parking.index', $id) }}"
                         @if ($module === $id) aria-current="page" @endif>
                             <span class="nav-icon">
                                 @include('partials.icon', [

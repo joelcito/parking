@@ -11,6 +11,7 @@ use App\Http\Controllers\PersonaController;
 use App\Http\Controllers\PisoController;
 use App\Http\Controllers\RecepcionController;
 use App\Http\Controllers\RolController;
+use App\Http\Controllers\SincronizacionSiatController;
 use App\Http\Controllers\SucursalController;
 use App\Http\Controllers\TarifarioController;
 use App\Http\Controllers\UsuarioController;
@@ -75,6 +76,13 @@ Route::middleware('auth')->group(function (): void {
         Route::post('/ajaxGeneraCuis', [SucursalController::class, 'ajaxGeneraCuis'])->name('sucursal.ajaxGeneraCuis');
         Route::post('/ajaxSincronizaPuntoVenta', [SucursalController::class, 'ajaxSincronizaPuntoVenta'])->name('sucursal.ajaxSincronizaPuntoVenta');
     });
+
+    Route::prefix('sincronizacion')->name('sincronizacion.')->middleware('permiso:gestionar_configuracion')
+        ->controller(SincronizacionSiatController::class)->group(function (): void {
+            Route::get('/listado', 'listado')->name('listado');
+            Route::post('/ajaxListado/{catalogo}', 'ajaxListado')->name('ajaxListado');
+            Route::post('/sincronizar/{catalogo}', 'sincronizar')->name('sincronizar');
+        });
 
     // Pisos y espacios
     Route::prefix('parqueo')->middleware('permiso:gestionar_pisos')->group(function () {

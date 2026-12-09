@@ -9,8 +9,11 @@ use App\Models\Sucursal;
 use App\Models\UrlApiServicioSiat;
 use App\Utils\Respuesta;
 use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class SucursalController extends Controller
@@ -115,7 +118,9 @@ class SucursalController extends Controller
             $puntoVentas = PuntoVenta::where('sucursal_id',$sucursal_id)->get();
 
             $valores = [
-                'listado' => view('sucursal.ajaxPuntoVentas')->with(compact('puntoVentas'))->render()
+                'listado' => view('sucursal.ajaxPuntoVentas')->with(compact('puntoVentas'))->render(),
+                'tiposPuntoVenta' => DB::table('siat_tipo_punto_ventas')->whereNull('deleted_at')
+                    ->orderBy('descripcion')->get(['codigo_clasificador', 'descripcion']),
             ];
             $data = Respuesta::success($valores, "Datos obtenidos correctamente");
 
@@ -123,6 +128,82 @@ class SucursalController extends Controller
             $data = Respuesta::error(null, "Error al obtener los datos");
         }
         return $data;
+    }
+
+    public function ajaxRegistraPuntoVenta(Request $request, SiatController $siat): JsonResponse
+    {
+        $datos = $request->validate([
+            'sucursal' => ['required', 'integer'],
+            'nombre' => ['required', 'string', 'max:255'],
+            'descripcion' => ['required', 'string', 'max:255'],
+            'tipo' => ['required', 'integer', Rule::exists('siat_tipo_punto_ventas', 'codigo_clasificador')->whereNull('deleted_at')],
+        ]);
+
+        $sucursal = Sucursal::findOrFail($datos['sucursal']);
+        $ambiente = config('control.AMBIENTE');
+        $modalidad = config('control.MODALIDAD');
+        $configuracion = ConfiguracionParqueo::find(config('control.CONFIGURACION_PARQUEO'));
+        $servicio = (new UrlApiServicioSiat)->getUrlOperaciones($ambiente, $modalidad, config('control.VERSION'));
+
+        if (blank($servicio?->url_servicio) || blank($configuracion?->api_token) || blank($configuracion?->codigo_sistema) || blank($configuracion?->nit)) {
+            return response()->json(['message' => 'Falta configurar la URL de operaciones o las credenciales del SIAT.'], 422);
+        }
+
+        $puntoPrincipal = $sucursal->puntoVentas()->where('codigoPuntoVenta', '0')->first();
+        $cuis = $puntoPrincipal?->cuisVigente();
+
+        if (! $cuis) {
+            return response()->json(['message' => 'Genera un CUIS vigente para el punto de venta 0 de esta sucursal.'], 422);
+        }
+
+        $resultado = $siat->registroPuntoVenta(
+            $datos['descripcion'],
+            $datos['nombre'],
+            $configuracion->api_token,
+            $servicio->url_servicio,
+            $ambiente,
+            $modalidad,
+            $configuracion->codigo_sistema,
+            $sucursal->codigo_sucursal,
+            $datos['tipo'],
+            $cuis->codigo,
+            $configuracion->nit,
+        );
+        $respuesta = $resultado['resultado']->RespuestaRegistroPuntoVenta ?? null;
+
+        if ($resultado['estado'] !== 'success'
+            || ! in_array($respuesta->transaccion ?? null, [true, 1, '1', 'true'], true)
+            || filter_var($respuesta->codigoPuntoVenta ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false) {
+            return response()->json([
+                'message' => 'El SIAT no confirmó el registro. Sincroniza los puntos de venta antes de volver a intentarlo.',
+            ], 502);
+        }
+
+        DB::transaction(function () use ($sucursal, $ambiente, $respuesta, $datos, $request): void {
+            Sucursal::whereKey($sucursal->id)->lockForUpdate()->firstOrFail();
+
+            $puntoVenta = $sucursal->puntoVentas()
+                ->where('codigo_ambiente', $ambiente)
+                ->where('codigoPuntoVenta', $respuesta->codigoPuntoVenta)
+                ->first();
+
+            if (! $puntoVenta) {
+                $puntoVenta = new PuntoVenta;
+                $puntoVenta->usuario_creador_id = $request->user()->getAuthIdentifier();
+                $puntoVenta->codigo_ambiente = $ambiente;
+                $puntoVenta->codigoPuntoVenta = $respuesta->codigoPuntoVenta;
+                $puntoVenta->nombrePuntoVenta = $datos['nombre'];
+                $puntoVenta->tipoPuntoVenta = $datos['tipo'];
+                $sucursal->puntoVentas()->save($puntoVenta);
+            }
+        });
+
+        $puntoVentas = $sucursal->puntoVentas()->get();
+
+        return response()->json([
+            'message' => 'Punto de venta registrado.',
+            'listado' => view('sucursal.ajaxPuntoVentas', compact('puntoVentas'))->render(),
+        ], 201);
     }
 
     public function ajaxGeneraCuis(Request $request){

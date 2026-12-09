@@ -71,11 +71,31 @@
                     @include('partials.icon', ['name' => 'refresh'])
                     Sincronizar puntos de venta
                 </button>
-                <button class="button primary" type="button">
+                <button class="button primary" type="button" aria-expanded="false" aria-controls="form-punto-venta"
+                        onclick="mostrarFormularioPuntoVenta(this)">
                     @include('partials.icon', ['name' => 'plus'])
                     Agregar
                 </button>
             </div>
+            <form id="form-punto-venta" hidden onsubmit="event.preventDefault(); registrarPuntoVenta(this)">
+                <input type="hidden" name="sucursal">
+                <div class="form-row">
+                    <div>
+                        <label for="punto-venta-nombre">Nombre</label>
+                        <input class="input" id="punto-venta-nombre" name="nombre" maxlength="255" required>
+                    </div>
+                    <div>
+                        <label for="punto-venta-tipo">Tipo de punto de venta</label>
+                        <select id="punto-venta-tipo" name="tipo" required></select>
+                    </div>
+                </div>
+                <label for="punto-venta-descripcion">Descripción</label>
+                <input class="input" id="punto-venta-descripcion" name="descripcion" maxlength="255" required>
+                <p id="punto-venta-estado" role="status" hidden></p>
+                <div class="heading-actions">
+                    <button class="button primary" type="submit">Registrar en el SIAT</button>
+                </div>
+            </form>
             <div id="listado-puntos-venta"></div>
         </div>
     </template>
@@ -242,17 +262,90 @@
 
                     const $contenido = Parqueo.openModal('puntos-venta');
                     $contenido.find('#btn-sincronizar-puntos').attr('data-sucursal', sucursal);
+                    const $formulario = $contenido.find('#form-punto-venta');
+                    $formulario.find('[name="sucursal"]').val(sucursal);
+                    const tipos = resultado.data.tiposPuntoVenta;
+                    const $tipos = $formulario.find('[name="tipo"]');
+                    $tipos.append(new Option('Seleccione un tipo', ''));
+                    tipos.forEach(tipo => $tipos.append(new Option(tipo.descripcion, tipo.codigo_clasificador)));
+
+                    if (!tipos.length) {
+                        $formulario.find('[type="submit"]').prop('disabled', true);
+                        $formulario.find('[role="status"]').text('Sincroniza el catálogo de tipos de punto de venta desde Sincronización SIAT.').prop('hidden', false);
+                    }
+
                     const $listado = $contenido.find('#listado-puntos-venta');
                     $listado.html(resultado.data.listado);
                     Parqueo.initWidgets($listado);
 
-                    const tabla = $listado.find('table[data-datatable]').DataTable();
                     $contenido.closest('.modal').one('hide.bs.modal', function () {
-                        tabla.destroy();
+                        const tabla = $listado.find('table[data-datatable]')[0];
+                        if (tabla && $.fn.dataTable.isDataTable(tabla)) {
+                            $(tabla).DataTable().destroy();
+                        }
                     });
                 },
                 error: function (xhr) {
                     Parqueo.notify(xhr.responseJSON?.message || 'No se pudieron cargar los puntos de venta.', 'error');
+                }
+            });
+        }
+
+        function mostrarFormularioPuntoVenta(boton) {
+            const formulario = document.getElementById(boton.getAttribute('aria-controls'));
+            formulario.hidden = !formulario.hidden;
+            boton.setAttribute('aria-expanded', String(!formulario.hidden));
+
+            if (!formulario.hidden) {
+                formulario.elements.nombre.focus();
+            }
+        }
+
+        function registrarPuntoVenta(formulario) {
+            const $formulario = $(formulario);
+            const $boton = $formulario.find('[type="submit"]');
+            const $estado = $formulario.find('[role="status"]');
+            const $modal = $formulario.closest('.modal');
+            const $sincronizar = $modal.find('#btn-sincronizar-puntos');
+            const datos = Object.fromEntries(new FormData(formulario));
+
+            if ($boton.prop('disabled')) {
+                return;
+            }
+
+            $boton.add($sincronizar).prop('disabled', true);
+            $estado.text('Registrando punto de venta…').prop('hidden', false);
+
+            $.ajax({
+                url: "{{ route('sucursal.ajaxRegistraPuntoVenta') }}",
+                method: 'POST',
+                dataType: 'json',
+                data: datos,
+                success: function (respuesta) {
+                    const $listado = $modal.find('#listado-puntos-venta');
+                    const tabla = $listado.find('table[data-datatable]')[0];
+                    if (tabla && $.fn.dataTable.isDataTable(tabla)) {
+                        $(tabla).DataTable().destroy();
+                    }
+
+                    $listado.html(respuesta.listado);
+                    Parqueo.initWidgets($listado);
+                    formulario.reset();
+                    $formulario.find('[name="sucursal"]').val(datos.sucursal);
+                    $estado.prop('hidden', true).text('');
+                    formulario.hidden = true;
+                    $modal.find('[aria-controls="form-punto-venta"]').attr('aria-expanded', 'false');
+                    Parqueo.notify(respuesta.message, 'success');
+                },
+                error: function (xhr) {
+                    const respuesta = xhr.responseJSON;
+                    const errores = respuesta?.errors
+                        ? Object.values(respuesta.errors).flat().join(' ')
+                        : respuesta?.message || 'No se pudo confirmar el registro. Sincroniza los puntos de venta antes de reintentar.';
+                    $estado.text(errores);
+                },
+                complete: function () {
+                    $boton.add($sincronizar).prop('disabled', false);
                 }
             });
         }

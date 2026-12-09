@@ -170,9 +170,15 @@ private function calcularTarifaCompleta(
 
         $auto = $recepcion->auto;
 
-        if (!$auto) {
-            throw new \Exception('No se encontró el vehículo de la recepción.');
-        }
+       if (!$auto) {
+    throw new \Exception('No se encontró el vehículo de la recepción.');
+}
+
+if ($auto->categoria_parqueo !== 'cliente') {
+    throw new \Exception(
+        'Solo los vehículos de clientes generan cobros y facturas.'
+    );
+}
 
         // Para una recepción activa, calcular hasta el momento actual.
         if ($recepcion->estado === 'activo') {

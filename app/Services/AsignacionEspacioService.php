@@ -73,17 +73,9 @@ class AsignacionEspacioService
                 throw new \Exception('El vehículo está inactivo.');
             }
 
-            $esPermanente = in_array(
-            $auto->categoria_parqueo,
-            ['propietario', 'administrativo'],
-            true
-        );
+            $esPermanente = $auto->categoria_parqueo === 'propietario';
 
-       if (!in_array(
-    $auto->categoria_parqueo,
-    ['propietario', 'administrativo', 'cliente'],
-    true
-)) {
+       if ($auto->categoria_parqueo !== 'propietario')  {
     throw new \Exception('La categoría del vehículo no es válida.');
 }
 
@@ -346,10 +338,11 @@ return AsignacionEspacio::create([
             throw new \Exception('El vehículo no existe.');
         }
 
-       if (in_array($auto->categoria_parqueo, ['propietario', 'administrativo'], true)) {
-            throw new \Exception('No se pueden finalizar asignaciones permanentes de propietarios o administrativos.');
-        }
-
+       if ($auto->categoria_parqueo === 'propietario') {
+    throw new \Exception(
+        'No se pueden finalizar asignaciones permanentes de propietarios.'
+    );
+}
         $asignacion = AsignacionEspacio::where('auto_id', $autoId)
             ->where('espacio_id', $espacioId)
             ->where('estado', true)
@@ -424,11 +417,7 @@ return AsignacionEspacio::create([
             throw new \Exception('El espacio tiene una recepción activa.');
         }
 
-        $esPermanente = in_array(
-            $auto->categoria_parqueo,
-            ['propietario', 'administrativo'],
-            true
-        );
+        $esPermanente = $auto->categoria_parqueo === 'propietario';
 
         if ($esPermanente && $espacio->estado !== 'disponible') {
             throw new \Exception('El espacio no está disponible para restaurar la asignación.');

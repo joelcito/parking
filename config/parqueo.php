@@ -1,6 +1,31 @@
 <?php
 
 return [
+    
+'navigation' => [
+    'OPERACIONES' => [
+        'recepcion' => 'Recepción',
+        'cobros' => 'Cobros y salidas',
+        'cajas' => 'Cajas',
+        'historial' => 'Historial de parqueo',
+        'facturas' => 'Facturación',
+    ],
+    'ESTACIONAMIENTO' => [
+        'pisos' => 'Pisos y lugares',
+        'barreras' => 'Control de barreras',
+        'tarifario' => 'Tarifario',
+    ],
+    'ADMINISTRACIÓN' => [
+        // 'personas' => 'Personas',
+        // 'autos' => 'Vehículos',
+        'asignaciones' => 'Asignaciones permanentes',
+        'usuarios' => 'Usuarios',
+        'roles' => 'Roles y permisos',
+        'reportes' => 'Reportes',
+        'configuracion' => 'Configuración',
+        'configuracion-cobro' => 'Configuración de cobro',
+    ],
+],
 
     'navigation' => [
         'OPERACIONES' => [

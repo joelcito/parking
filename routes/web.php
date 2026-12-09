@@ -160,13 +160,14 @@ Route::middleware('auth')->group(function (): void {
             Route::patch('/{id}/espacio', 'cambiarEspacio')->name('cambiar.espacio');
         });
 
-    // Cobros y salidas
-    Route::prefix('parqueo/cobros')
-        ->name('cobros.')
-        ->controller(CobroController::class)
-        ->group(function () {
-            Route::get('/{recepcion}/calcular', 'calcular')->name('calcular');
-            Route::post('/{recepcion}/confirmar', 'confirmar')->name('confirmar');
-        });
+                // Cobros y salidas
+        Route::prefix('parqueo/cobros')
+            ->name('cobros.')
+            ->controller(CobroController::class)
+            ->group(function () {
+                Route::get('/{recepcion}/calcular', 'calcular')->name('calcular');
+                Route::post('/{recepcion}/confirmar', 'confirmar')->name('confirmar');
+                Route::patch('/{recepcion}/salida-sin-cobro', 'registrarSalidaSinCobro')->name('salida.sin-cobro');
+            });
 
 });

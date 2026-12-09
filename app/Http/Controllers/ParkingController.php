@@ -11,6 +11,8 @@ use Illuminate\View\View;
 use App\Models\Persona;
 use App\Models\Auto;
 use App\Models\Factura;
+use Illuminate\Http\Request;
+use Illuminate\Http\JsonResponse;
 
 class ParkingController extends Controller
 {
@@ -20,9 +22,10 @@ class ParkingController extends Controller
     }
 
     public function index(
-        string $module = 'recepcion',
-        TarifarioService $tarifarioService
-    ): View {
+    Request $request,
+    string $module = 'recepcion',
+    TarifarioService $tarifarioService
+): View|\Illuminate\Http\JsonResponse {
         $modules = collect(config('parqueo.navigation'))->collapse();
 
         abort_unless($modules->has($module), 404);
@@ -45,24 +48,118 @@ class ParkingController extends Controller
             $datos['tarifasMotocicletas'] = $tarifarioService->listarActivosPorTipo('motocicleta');
         }
         if ($module === 'cobros') {
-            $datos['recepciones'] = Recepcion::with([
-                'auto.persona',
-                'espacio.piso',
-            ])
-                ->where('estado', 'activo')
-                ->whereHas('auto', function ($query) {
-                    $query->where('categoria_parqueo', 'cliente');
-                })
-                ->orderBy('fecha_hora_ingreso')
-                ->paginate(10);
-        }
+    $busqueda = trim($request->query('search', ''));
+
+    $porPagina = (int) $request->query('per_page', 5);
+    $porPagina = in_array($porPagina, [5, 10, 25, 50, 100], true)
+        ? $porPagina
+        : 5;
+
+    $paginador = Recepcion::with([
+        'auto.persona',
+        'espacio.piso',
+    ])
+        ->where('estado', 'activo')
+        ->whereHas('auto', function ($query) use ($busqueda) {
+            $query->whereIn('categoria_parqueo', [
+                'cliente',
+                'propietario',
+                'administrativo',
+            ]);
+
+            if ($busqueda !== '') {
+                $query->where('placa', 'ILIKE', "%{$busqueda}%");
+            }
+        })
+        ->orderBy('fecha_hora_ingreso')
+        ->paginate($porPagina);
+
+    $datos['recepciones'] = $paginador;
+
+    if ($request->ajax()) {
+        $recepciones = $paginador->getCollection()->map(function ($recepcion) {
+            return [
+                'id' => $recepcion->id,
+                'placa' => $recepcion->auto->placa,
+                'tipo' => $recepcion->auto->tipo,
+                'categoria_parqueo' => $recepcion->auto->categoria_parqueo,
+                'piso' => $recepcion->espacio->piso->nombre,
+                'espacio' => $recepcion->espacio->codigo,
+                'fecha_hora_ingreso' => $recepcion->fecha_hora_ingreso->format('d/m/Y H:i'),
+                'numero_ticket' => str_pad(
+                    (string) $recepcion->numero_ticket,
+                    6,
+                    '0',
+                    STR_PAD_LEFT
+                ),
+            ];
+        });
+
+        return response()->json([
+            'recepciones' => $recepciones,
+            'paginacion' => [
+                'pagina_actual' => $paginador->currentPage(),
+                'ultima_pagina' => $paginador->lastPage(),
+                'por_pagina' => $paginador->perPage(),
+                'total' => $paginador->total(),
+                'desde' => $paginador->firstItem(),
+                'hasta' => $paginador->lastItem(),
+            ],
+        ]);
+    }
+}
 
         if ($module === 'facturas') {
-            $datos['facturas'] = Factura::with([
+            $busqueda = trim($request->query('search', ''));
+
+            $porPagina = (int) $request->query('per_page', 5);
+            $porPagina = in_array($porPagina, [5, 10, 25, 50, 100], true)
+                ? $porPagina
+                : 5;
+
+            $paginador = Factura::with([
                 'recepcion.auto.persona',
             ])
+                ->when($busqueda !== '', function ($query) use ($busqueda) {
+    $query->where(function ($filtro) use ($busqueda) {
+        $filtro->where('numero', 'ILIKE', "%{$busqueda}%")
+            ->orWhere('razon_social_cliente', 'ILIKE', "%{$busqueda}%")
+            ->orWhereHas('recepcion.auto', function ($q) use ($busqueda) {
+                $q->where('placa', 'ILIKE', "%{$busqueda}%");
+            });
+    });
+})
                 ->orderByDesc('fecha_emision')
-                ->paginate(10);
+                ->paginate($porPagina);
+
+            $datos['facturas'] = $paginador;
+
+            if ($request->ajax()) {
+                $facturas = $paginador->getCollection()->map(function ($factura) {
+                    return [
+                        'id' => $factura->id,
+                        'numero' => $factura->numero ?? 'Pendiente',
+                        'razon_social_cliente' => $factura->razon_social_cliente ?: 'Consumidor final',
+                        'placa' => $factura->recepcion?->auto?->placa ?? '—',
+                        'fecha_emision' => $factura->fecha_emision?->format('d/m/Y H:i') ?? '—',
+                        'metodo_pago' => ucfirst(str_replace('_', ' ', $factura->metodo_pago)),
+                        'monto_total' => number_format($factura->monto_total, 2, ',', '.'),
+                        'estado' => ucfirst($factura->estado),
+                    ];
+                });
+
+                return response()->json([
+                    'facturas' => $facturas,
+                    'paginacion' => [
+                        'pagina_actual' => $paginador->currentPage(),
+                        'ultima_pagina' => $paginador->lastPage(),
+                        'por_pagina' => $paginador->perPage(),
+                        'total' => $paginador->total(),
+                        'desde' => $paginador->firstItem(),
+                        'hasta' => $paginador->lastItem(),
+                    ],
+                ]);
+            }
 
             $datos['resumenFacturas'] = [
                 'cantidad' => Factura::count(),

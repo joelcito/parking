@@ -88,13 +88,9 @@ class RecepcionService
 
 
     private function esAsignacionPermanente(Auto $auto): bool
-    {
-        return in_array(
-            $auto->categoria_parqueo,
-            ['propietario', 'administrativo'],
-            true
-        );
-    }
+{
+    return $auto->categoria_parqueo === 'propietario';
+}
 
     public function crear(array $data, int $usuarioRecepcionId): Recepcion
 {
@@ -134,35 +130,12 @@ class RecepcionService
         $esPermanente = $this->esAsignacionPermanente($auto);
 
 
+       
         if ($auto->categoria_parqueo === 'propietario') {
 
-    // El propietario puede utilizar cualquier espacio reservado
-    // que esté libre de recepciones activas.
     if ($espacio->estado !== 'reservado') {
         throw new \DomainException(
             'Debes seleccionar un espacio reservado para propietarios.'
-        );
-    }
-
-} elseif ($auto->categoria_parqueo === 'administrativo') {
-
-    // El administrativo conserva su asignación permanente.
-    $asignacionPermanente = $auto->asignacionesEspacios()
-        ->where('estado', true)
-        ->whereNull('fecha_fin')
-        ->where('espacio_id', $espacio->id)
-        ->lockForUpdate()
-        ->first();
-
-    if (!$asignacionPermanente) {
-        throw new \DomainException(
-            'El administrativo debe ingresar utilizando su espacio asignado permanentemente.'
-        );
-    }
-
-    if ($espacio->estado !== 'reservado') {
-        throw new \DomainException(
-            'El espacio asignado no está reservado.'
         );
     }
 
@@ -173,8 +146,18 @@ class RecepcionService
             'El espacio no está disponible.'
         );
     }
+
+    $tieneAsignacionPermanente = $espacio->asignacionesEspacios()
+        ->where('estado', true)
+        ->whereNull('fecha_fin')
+        ->exists();
+
+    if ($tieneAsignacionPermanente) {
+        throw new \DomainException(
+            'El espacio tiene una asignación permanente.'
+        );
+    }
 }
-        
 
         $data['usuario_recepcion_id'] = $usuarioRecepcionId;
         $data['usuario_creador_id'] = $usuarioRecepcionId;

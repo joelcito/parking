@@ -1,19 +1,13 @@
-<form id="entry-form" class="card-body">
+<form id="entry-form" class="card-body entry-compact">
     @csrf
-
     <div class="entry-form-layout">
-
-        <!-- FORMULARIO PRINCIPAL -->
         <div class="entry-main">
-
             <label>TIPO DE INGRESO</label>
-
             <div class="entry-category-options">
                 <label class="entry-category-option">
                     <input type="radio" name="categoria_parqueo" value="cliente" checked>
                     <span>
                         <strong>Cliente</strong>
-                        <small>Ingreso temporal</small>
                     </span>
                 </label>
 
@@ -21,7 +15,6 @@
                     <input type="radio" name="categoria_parqueo" value="propietario">
                     <span>
                         <strong>Propietario</strong>
-                        <small>Espacio reservado</small>
                     </span>
                 </label>
 
@@ -29,7 +22,6 @@
                     <input type="radio" name="categoria_parqueo" value="administrativo">
                     <span>
                         <strong>Administrativo</strong>
-                        <small>Personal autorizado</small>
                     </span>
                 </label>
             </div>
@@ -37,7 +29,7 @@
             <div class="form-row">
                 <div>
                     <label for="vehicle-type">TIPO DE VEHÍCULO</label>
-                    <select class="js-select2" id="vehicle-type" name="tipo" required>
+                    <select class="js-select2" id="vehicle-type" name="tipo" required disabled>
                         <option value="vehiculo" selected>Automóvil</option>
                         <option value="motocicleta">Motocicleta</option>
                     </select>
@@ -59,15 +51,11 @@
                 </div>
             </div>
 
-            <p class="field-hint" id="plate-hint">
-                Ingresa la placa del vehículo.
-            </p>
-
             <div id="temporary-space-fields">
                 <div class="form-row">
                     <div>
                         <label for="entry-floor">PISO</label>
-                        <select class="js-select2" id="entry-floor" name="piso_id" required>
+                        <select class="js-select2" id="entry-floor" name="piso_id" required disabled>
                             <option value="">Selecciona un piso</option>
                         </select>
                     </div>
@@ -80,8 +68,6 @@
                     </div>
                 </div>
             </div>
-
-            <!-- Ubicación asignada -->
             <div class="assignment" id="entry-assignment">
                 @include('partials.icon', ['name' => 'pin'])
                 <div>
@@ -100,22 +86,61 @@
                 El ticket se generará al confirmar el ingreso.
             </p>
         </div>
-
-        <!-- PANEL LATERAL DE ESPACIOS DE PROPIETARIOS -->
-        <aside id="owner-reserved-panel" class="owner-reserved-panel" hidden>
-            <div class="owner-panel-header">
-                <strong>Espacios de propietarios</strong>
-                <small>Selecciona el espacio correspondiente</small>
-            </div>
-
-            <div id="owner-reserved-spaces">
-                <p class="text-muted">
-                    Selecciona Propietario para consultar sus espacios.
-                </p>
-            </div>
-
-            <input type="hidden" id="owner-reserved-space-id" name="espacio_id_propietario">
-        </aside>
-
+        
     </div>
 </form>
+<style>
+    /* Formulario compacto */
+    .entry-compact {
+        padding: 14px 16px !important;
+    }
+
+    .entry-compact .entry-form-layout {
+        gap: 14px;
+    }
+
+    .entry-compact .entry-main {
+        gap: 9px;
+    }
+
+    .entry-compact .entry-category-options {
+        gap: 7px;
+        margin: 5px 0 10px;
+    }
+
+    .entry-compact .entry-category-option {
+        padding: 7px 9px;
+        font-size: 12px;
+    }
+
+    .entry-compact .form-row {
+        gap: 10px;
+        margin-bottom: 8px;
+    }
+
+    .entry-compact input.input,
+    .entry-compact select {
+        min-height: 34px;
+        height: 34px;
+        padding: 5px 9px;
+        font-size: 12px;
+    }
+
+    .entry-compact .assignment {
+        padding: 8px 10px;
+        margin: 7px 0;
+        min-height: 45px;
+    }
+
+    .entry-compact .button {
+        min-height: 36px;
+        padding: 7px 12px;
+        font-size: 12px;
+    }
+
+    .entry-compact .quick-info,
+    .entry-compact .field-hint {
+        font-size: 10px;
+        margin: 5px 0;
+    }
+</style>

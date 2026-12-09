@@ -4,19 +4,11 @@
         <h2 id="user-modal-title">Nuevo usuario</h2>
         <button type="button" class="close" data-action="close" aria-label="Cerrar">×</button>
     </div>
-
     <div class="modal-body">
-        <form id="user-form"
-              method="POST"
-              action="{{ route('usuarios.store') }}"
-              data-id="0">
-
+        <form id="user-form" method="POST" action="{{ route('usuarios.store') }}" data-id="0">
             @csrf
-
             <input type="hidden" name="_method" id="user-method" value="POST">
-
             <div class="form-grid">
-
                 <div>
                     <label for="rol_id">Rol <span class="required">*</span></label>
                     <select id="rol_id" name="rol_id" class="input" required>

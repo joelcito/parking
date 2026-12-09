@@ -17,6 +17,9 @@
         const $piso = $('#entry-floor');
         const $espacio = $('#entry-space');
         const $tabla = $('#reception-vehicles');
+        let paginaActual = 1;
+let ultimaPagina = 1;
+let temporizadorBusqueda = null;
 
 const $camposTemporales = $('#temporary-space-fields');
 const $panelReservados = $('#owner-reserved-panel');
@@ -24,8 +27,7 @@ const $espaciosReservados = $('#owner-reserved-spaces');
 const $espacioReservadoId = $('#owner-reserved-space-id');
 
 function esPermanente() {
-    const valor = $('input[name="categoria_parqueo"]:checked').val();
-    return ['propietario', 'administrativo'].includes(valor);
+    return esPropietario();
 }
 
 function esPropietario() {
@@ -35,11 +37,11 @@ function sincronizarCategoria(valor) {
     $(`input[name="categoria_parqueo"][value="${valor}"]`)
         .prop('checked', true);
 
-    const permanente = ['propietario', 'administrativo'].includes(valor);
+    const propietario = valor === 'propietario';
 
-    $camposTemporales.toggle(!permanente);
+    $camposTemporales.toggle(!propietario);
 
-    if (valor === 'administrativo') {
+    if (propietario) {
         $panelReservados.removeAttr('hidden');
         cargarEspaciosReservados();
     } else {
@@ -66,30 +68,121 @@ function sincronizarCategoria(valor) {
             });
         }
 
-        function cargarDatos() {
-            request({
-                url: urls.datos,
-                method: 'GET'
-            })
-            .done(function (response) {
-                pisos = response.pisos || [];
-
-                cargarPisos();
-                mostrarRecepciones(response.recepciones || []);
-                actualizarEstadisticas(response.recepciones || []);
-                cargarDisponibilidadGeneral();
-            })
-            .fail(function () {
-                notify('No se pudieron cargar los datos de recepción.', 'error');
-                $tabla.html(`
-                    <tr>
-                        <td colspan="6" class="text-muted">
-                            No fue posible cargar los vehículos.
-                        </td>
-                    </tr>
-                `);
-            });
+        function cargarDatos(pagina = 1) {
+    request({
+        url: urls.datos,
+        method: 'GET',
+        data: {
+            page: pagina,
+            search: $('#vehicle-search').val().trim(),
+            per_page: $('#vehicle-per-page').val() || 5
         }
+    })
+    .done(function (response) {
+        pisos = response.pisos || [];
+actualizarEstadisticas(response.total_vehiculos || 0);
+        const paginacion = response.paginacion || {};
+
+        paginaActual = paginacion.pagina_actual || 1;
+        ultimaPagina = paginacion.ultima_pagina || 1;
+
+        cargarPisos();
+
+        mostrarRecepciones(response.recepciones || []);
+
+        actualizarPaginacion(paginacion);
+
+        // Conserva aquí la actualización de disponibilidad.
+        cargarDisponibilidadGeneral();
+
+        // No cambies todavía actualizarEstadisticas().
+        // Necesitamos revisar su implementación para no alterar sus cálculos.
+    })
+    .fail(function () {
+        notify('No se pudieron cargar los datos de recepción.', 'error');
+
+        $tabla.html(`
+            <tr>
+                <td colspan="6" class="text-muted">
+                    No fue posible cargar los vehículos.
+                </td>
+            </tr>
+        `);
+    });
+}
+
+
+
+function actualizarPaginacion(datos) {
+    const $paginacion = $('#reception-pagination');
+
+    const actual = datos.pagina_actual || 1;
+    const ultima = datos.ultima_pagina || 1;
+    const desde = datos.desde || 0;
+    const hasta = datos.hasta || 0;
+    const total = datos.total || 0;
+
+    $('#reception-record-count').text(
+        total > 0
+            ? `Mostrando ${desde} a ${hasta} de ${total} registros`
+            : '0 registros'
+    );
+
+    if (ultima <= 1) {
+        $paginacion.empty();
+        return;
+    }
+
+    let paginas = [];
+
+    for (let i = 1; i <= ultima; i++) {
+        if (
+            i === 1 ||
+            i === ultima ||
+            Math.abs(i - actual) <= 1
+        ) {
+            paginas.push(i);
+        }
+    }
+
+    let html = `
+        <button type="button"
+            class="pagination-button"
+            data-page="${actual - 1}"
+            ${actual === 1 ? 'disabled' : ''}>
+            Anterior
+        </button>
+    `;
+
+    let anterior = 0;
+
+    paginas.forEach(function (pagina) {
+        if (anterior && pagina - anterior > 1) {
+            html += `<span class="pagination-dots">...</span>`;
+        }
+
+        html += `
+            <button type="button"
+                class="pagination-button ${pagina === actual ? 'active' : ''}"
+                data-page="${pagina}">
+                ${pagina}
+            </button>
+        `;
+
+        anterior = pagina;
+    });
+
+    html += `
+        <button type="button"
+            class="pagination-button"
+            data-page="${actual + 1}"
+            ${actual === ultima ? 'disabled' : ''}>
+            Siguiente
+        </button>
+    `;
+
+    $paginacion.html(html);
+}
 
         function cargarPisos() {
             $piso.empty().append(
@@ -210,7 +303,13 @@ $form.on(
 
         sincronizarCategoria(categoria);
 
-        if (['propietario', 'administrativo'].includes(categoria)) {
+        // Al salir del flujo de propietario, habilitar los campos.
+        $tipo.prop('disabled', false);
+        $('input[name="categoria_parqueo"]').prop('disabled', false);
+        $piso.prop('disabled', false);
+        $espacio.prop('disabled', false);
+
+        if (categoria === 'propietario') {
             if (consultaPlaca) {
                 consultaPlaca.abort();
                 consultaPlaca = null;
@@ -219,6 +318,7 @@ $form.on(
             vehiculoIdentificado = false;
             placaConsultada = '';
             vehiculoBloqueado = false;
+            limpiarAsignacion();
             return;
         }
 
@@ -260,6 +360,11 @@ $espaciosReservados.on('click', '.reserved-space-option', function () {
     $espacio.val(espacioId).trigger('change.select2');
 
     $espacioReservadoId.val(espacioId);
+    console.log('SELECCIÓN DE ESPACIO:', {
+    espacioId: espacioId,
+    espacioSeleccionado: $espacio.val(),
+    espacioReservado: $espacioReservadoId.val()
+});
 
     $('#assignment-location').text(
         `${$piso.find('option:selected').text()} · ${codigo}`
@@ -283,14 +388,20 @@ $espaciosReservados.on('click', '.reserved-space-option', function () {
                 consultaPlaca.abort();
             }
 
-            vehiculoIdentificado = false;
+            // Reiniciar únicamente el estado de identificación.
+vehiculoIdentificado = false;
 placaConsultada = '';
 vehiculoBloqueado = false;
 
-$tipo.prop('disabled', false);
-$('input[name="categoria_parqueo"]').prop('disabled', false);
-
-limpiarAsignacion();
+// No limpiar piso, espacio ni placa.
+// Solo limpiar asignaciones anteriores cuando corresponda.
+if (esPermanente()) {
+    $piso.prop('disabled', false);
+    $espacio.prop('disabled', false);
+    $piso.val('').trigger('change.select2');
+    $espacio.empty()
+        .append('<option value="">Selecciona un espacio</option>');
+}
 
 $espaciosReservados.html(`
     <p class="text-muted">
@@ -335,15 +446,23 @@ $espaciosReservados.html(`
             'Los ingresos de propietario y administrativo requieren un vehículo registrado con asignación permanente.',
             'warning'
         );
+
         return;
     }
 
+    // Cliente nuevo: permitir registrar directamente.
+    vehiculoIdentificado = true;
+    placaConsultada = placa;
+    vehiculoBloqueado = false;
+
     notify(
-        response.message || 'Vehículo nuevo. Completa sus datos.',
+        'Vehículo nuevo. Se registrará automáticamente al confirmar el ingreso.',
         'info'
     );
+
     return;
 }
+
 
                     const auto = response.auto;
 
@@ -577,70 +696,70 @@ if (esPermanente()) {
         }
 
         function mostrarRecepciones(recepciones) {
-            if (!recepciones.length) {
-                $tabla.html(`
-                    <tr>
-                        <td colspan="6" class="text-muted">
-                            No hay vehículos actualmente en el parqueo.
-                        </td>
-                    </tr>
-                `);
+    if (!recepciones.length) {
+        $tabla.html(`
+            <tr>
+                <td colspan="6" class="text-muted">
+                    No se encontraron vehículos.
+                </td>
+            </tr>
+        `);
 
-                $('#reception-record-count').text('0 registros');
-                return;
-            }
+        return;
+    }
 
-            const filas = recepciones.map(function (recepcion) {
-                const auto = recepcion.auto || {};
-                const espacio = recepcion.espacio || {};
-                const piso = espacio.piso || {};
-                const tipo = auto.tipo === 'motocicleta'
-                    ? 'Motocicleta'
-                    : 'Automóvil';
+    const filas = recepciones.map(function (recepcion) {
+        const auto = recepcion.auto || {};
+        const espacio = recepcion.espacio || {};
+        const piso = espacio.piso || {};
 
-                return `
-                    <tr>
-                        <td>
-                            <strong>${escapar(auto.placa)}</strong>
-                            <small>${tipo}</small>
-                        </td>
-                        <td>
-                            ${escapar(piso.nombre || '—')}
-                            · ${escapar(espacio.codigo || '—')}
-                        </td>
-                        <td>${formatoFecha(recepcion.fecha_hora_ingreso)}</td>
-                        <td>${escapar(recepcion.numero_ticket || '—')}</td>
-                        <td><span class="badge">En parqueo</span></td>
-                        <td>—</td>
-                    </tr>
-                `;
-            });
+        const tipo = auto.tipo === 'motocicleta'
+            ? 'Motocicleta'
+            : 'Automóvil';
 
-            $tabla.html(filas.join(''));
-            $('#reception-record-count').text(
-                `${recepciones.length} registros`
-            );
-        }
+        return `
+            <tr>
+                <td>
+                    <strong>${escapar(auto.placa)}</strong>
+                    <small>${tipo}</small>
+                </td>
+                <td>
+                    ${escapar(piso.nombre || '—')}
+                    · ${escapar(espacio.codigo || '—')}
+                </td>
+                <td>${formatoFecha(recepcion.fecha_hora_ingreso)}</td>
+                <td>${escapar(recepcion.numero_ticket || '—')}</td>
+                <td>
+                    <span class="badge">En parqueo</span>
+                </td>
+                
+            </tr>
+        `;
+    });
 
-        function actualizarEstadisticas(recepciones) {
-            const totalVehiculos = recepciones.length;
-            const capacidad = pisos.reduce(function (total, piso) {
-                return total + Number(piso.capacidad || 0);
-            }, 0);
+    $tabla.html(filas.join(''));
+}
 
-            $('#stat-vehicles').text(totalVehiculos);
-            $('#stat-capacity').text(
-                `${capacidad} espacios registrados en pisos habilitados`
-            );
-            $('#stat-cash').text('—');
-            $('#stat-revenue').text('—');
+       function actualizarEstadisticas(totalVehiculos) {
+    const capacidad = pisos.reduce(function (total, piso) {
+        return total + Number(piso.capacidad || 0);
+    }, 0);
 
-            const porcentaje = capacidad > 0
-                ? Math.min(100, (totalVehiculos / capacidad) * 100)
-                : 0;
+    $('#stat-vehicles').text(totalVehiculos);
 
-            $('#stat-availability-bar').css('width', `${porcentaje}%`);
-        }
+    $('#stat-capacity').text(
+        `${capacidad} espacios registrados en pisos habilitados`
+    );
+
+    $('#stat-cash').text('—');
+    $('#stat-revenue').text('—');
+
+    const porcentaje = capacidad > 0
+        ? Math.min(100, (totalVehiculos / capacidad) * 100)
+        : 0;
+
+    $('#stat-availability-bar').css('width', `${porcentaje}%`);
+}
 
 
 function cargarDisponibilidadGeneral() {
@@ -881,19 +1000,10 @@ function cargarDisponibilidadGeneral() {
             return;
         }
 
-        // Administrativo conserva su flujo anterior.
-        if (categoria === 'administrativo') {
-            notify(
-                'El administrativo debe utilizar su espacio permanente asignado.',
-                'warning'
-            );
-            return;
-        }
-
         // Cliente: solamente puede seleccionar espacios disponibles.
         if (estado !== 'disponible') {
             notify(
-                'Este espacio está reservado y no está disponible para clientes.',
+                'Este espacio no está disponible. Selecciona uno libre.',
                 'warning'
             );
             return;
@@ -952,16 +1062,36 @@ function cargarDisponibilidadGeneral() {
             }
         });
 
-        // Buscar vehículos en la tabla.
-        $('#vehicle-search').on('input', function () {
-            const busqueda = $(this).val().toLowerCase();
+        
+// Buscar en todos los registros del servidor.
+$('#vehicle-search').on('input', function () {
+    clearTimeout(temporizadorBusqueda);
 
-            $tabla.find('tr').each(function () {
-                const texto = $(this).text().toLowerCase();
-                $(this).toggle(texto.includes(busqueda));
-            });
-        });
+    temporizadorBusqueda = setTimeout(function () {
+        cargarDatos(1);
+    }, 350);
+});
 
+// Cambiar cantidad de registros.
+$('#vehicle-per-page').on('change', function () {
+    cargarDatos(1);
+});
+
+// Navegar entre páginas.
+$(document).on('click', '#reception-pagination [data-page]', function () {
+    const pagina = Number($(this).data('page'));
+
+    if (
+        !pagina ||
+        pagina < 1 ||
+        pagina > ultimaPagina ||
+        pagina === paginaActual
+    ) {
+        return;
+    }
+
+    cargarDatos(pagina);
+});
         
 // Registrar ingreso.
 $form.on('submit', function (e) {
@@ -976,38 +1106,50 @@ $form.on('submit', function (e) {
         $('input[name="categoria_parqueo"]:checked').val();
 
     // Cliente: conserva la consulta previa de matrícula.
-    if (
-        categoriaActual === 'cliente' &&
-        (!vehiculoIdentificado || placaActual !== placaConsultada)
-    ) {
+   if (['cliente', 'administrativo'].includes(categoriaActual)) {
+    if (!placaActual) {
+        notify('Ingresa la matrícula del vehículo.', 'warning');
+        return;
+    }
+
+    if (placaActual !== placaConsultada || !vehiculoIdentificado) {
         notify(
-            'Consulta nuevamente la placa antes de registrar el ingreso.',
+            'Espera a que termine la consulta de la matrícula.',
             'warning'
         );
         return;
     }
+}
 
     // Propietario: no consulta ni compara la placa reservada.
-    if (categoriaActual === 'propietario') {
-        if (!placaActual) {
-            notify('Ingresa la matrícula del vehículo.', 'warning');
-            return;
-        }
-
-        const espacioSeleccionado = String($espacio.val() || '');
-        const espacioReservado = String($espacioReservadoId.val() || '');
-
-        if (
-            !espacioSeleccionado ||
-            espacioSeleccionado !== espacioReservado
-        ) {
-            notify(
-                'Selecciona un espacio reservado en el mapa.',
-                'warning'
-            );
-            return;
-        }
+   // Propietario: validar que el espacio seleccionado esté reservado.
+if (categoriaActual === 'propietario') {
+    if (!placaActual) {
+        notify('Ingresa la matrícula del vehículo.', 'warning');
+        return;
     }
+
+    const espacioSeleccionado = String($espacio.val() || '');
+
+    const espacioEnMapa = $('#reception-parking-map')
+        .find('.reception-space')
+        .filter(function () {
+            return String($(this).data('espacio-id')) === espacioSeleccionado;
+        });
+
+    const esEspacioReservado =
+        espacioSeleccionado !== '' &&
+        espacioEnMapa.length > 0 &&
+        espacioEnMapa.attr('data-estado') === 'reservado';
+
+    if (!esEspacioReservado) {
+        notify(
+            'Selecciona un espacio reservado en el mapa.',
+            'warning'
+        );
+        return;
+    }
+}
 
     if (vehiculoBloqueado) {
         notify(
@@ -1017,21 +1159,6 @@ $form.on('submit', function (e) {
         return;
     }
 
-    // Administrativo: conserva la validación de su espacio permanente.
-    if (categoriaActual === 'administrativo') {
-        const espacioAsignado = String($espacioReservadoId.val() || '');
-
-        if (
-            !espacioAsignado ||
-            espacioAsignado !== String($espacio.val() || '')
-        ) {
-            notify(
-                'No se encontró el espacio permanente asignado al administrativo.',
-                'warning'
-            );
-            return;
-        }
-    }
 
     if (!$espacio.val()) {
         notify('Selecciona un espacio disponible.', 'warning');

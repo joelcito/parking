@@ -109,40 +109,29 @@
 @push('scripts')
 <script>
     const formularioUsuario = () => document.getElementById('user-form');
-
     function modalNuevoUser() {
         const contenido = window.Parqueo.openModal('user');
-
         if (!contenido) return;
-
         const form = contenido.find('#user-form')[0];
-
         form.reset();
         form.action = @json(route('usuarios.store'));
-
         contenido.find('#user-modal-title').text('Nuevo usuario');
         contenido.find('#user-method').val('POST');
         contenido.find('#password').prop('required', true);
         contenido.find('#password').val('');
         contenido.find('#estado').val('1');
-
         limpiarErroresUsuario();
     }
 
     function editarUser(button) {
         const contenido = window.Parqueo.openModal('user');
-
         if (!contenido) return;
-
         const form = contenido.find('#user-form')[0];
         const datos = button.dataset;
-
         form.reset();
         form.action = datos.updateUrl;
-
         contenido.find('#user-modal-title').text('Editar usuario');
         contenido.find('#user-method').val('PUT');
-
         contenido.find('#rol_id').val(datos.rolId);
         contenido.find('#nombres').val(datos.nombres);
         contenido.find('#ap_paterno').val(datos.apPaterno);
@@ -152,9 +141,7 @@
         contenido.find('#email').val(datos.email);
         contenido.find('#direccion').val(datos.direccion);
         contenido.find('#estado').val(datos.estado);
-
         contenido.find('#password').val('').prop('required', false);
-
         limpiarErroresUsuario();
     }
 
@@ -230,20 +217,14 @@
         
         document.addEventListener('submit', async function (event) {
             if (event.target.id !== 'user-form') return;
-
             event.preventDefault();
-
             const form = event.target;
-
             if (!form.reportValidity()) return;
-
             limpiarErroresUsuario();
-
             const boton = form.querySelector('[type="submit"]');
             const botonOriginalText = boton.textContent;
             boton.disabled = true;
             boton.textContent = 'Guardando...';
-
             try {
                 const respuesta = await fetch(form.action, {
                     method: 'POST',
@@ -259,17 +240,12 @@
                 if (respuesta.status === 422) {
                     const errores = Object.entries(resultado.errors).map(([campo, mensajes]) => {
                         const input = form.querySelector(`[name="${campo}"]`);
-
                         if (!input) return null;
-
                         input.classList.add('is-invalid');
-
                         const error = document.createElement('div');
                         error.className = 'invalid-feedback';
                         error.textContent = mensajes[0];
-
                         input.insertAdjacentElement('afterend', error);
-
                         return `<strong>${campo}:</strong> ${mensajes[0]}`;
                     }).filter(e => e);
 

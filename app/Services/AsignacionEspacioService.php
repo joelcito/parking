@@ -73,11 +73,13 @@ class AsignacionEspacioService
                 throw new \Exception('El vehículo está inactivo.');
             }
 
-            $esPermanente = $auto->categoria_parqueo === 'propietario';
+          $categoria = $auto->categoria_parqueo;
 
-       if ($auto->categoria_parqueo !== 'propietario')  {
+if (!in_array($categoria, ['cliente', 'propietario', 'administrativo'], true)) {
     throw new \Exception('La categoría del vehículo no es válida.');
 }
+
+$esPermanente = $categoria === 'propietario';
 
             if (!$espacio->piso || !$espacio->piso->estado) {
                 throw new \Exception('No se puede asignar un espacio de un piso deshabilitado.');

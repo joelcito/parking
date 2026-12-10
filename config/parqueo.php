@@ -7,7 +7,7 @@ return [
         'recepcion' => 'Recepción',
         'cobros' => 'Cobros y salidas',
         'cajas' => 'Cajas',
-        'historial' => 'Historial de parqueo',
+       // 'historial' => 'Historial de parqueo',
         'facturas' => 'Facturación',
     ],
     'ESTACIONAMIENTO' => [
@@ -32,7 +32,7 @@ return [
             'recepcion' => 'Recepción',
             'cobros' => 'Cobros y salidas',
             'cajas' => 'Cajas',
-            'historial' => 'Historial de parqueo',
+           // 'historial' => 'Historial de parqueo',
             'facturas' => 'Facturación',
         ],
         'ESTACIONAMIENTO' => [

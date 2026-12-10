@@ -44,7 +44,7 @@
                 Ticket extraviado
             </label>
 
-            <label for="charge-discount">Descuento (Bs)</label>
+            {{-- <label for="charge-discount">Descuento (Bs)</label>
             <input
                 type="number"
                 name="descuento"
@@ -53,7 +53,7 @@
                 min="0"
                 step="0.01"
                 value="0"
-            >
+            > --}}
 
             <div class="receipt-line">
                 <span>Subtotal</span>

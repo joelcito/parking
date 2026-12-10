@@ -300,6 +300,10 @@
                 });
         }
 
+        function datosFacturacion(){
+            console.log("CHEEEE");
+        }
+
         // Abrir modal de cobro.
         $(document).on('click', '[data-charge]', function () {
             recepcionActual = Number($(this).data('charge'));
@@ -329,8 +333,10 @@
                 $fila.children('td').eq(3).text().trim() || '—'
             );
 
+            datosFacturacion();
             limpiarImportes();
             consultarImporte();
+
         });
 
         // Actualizar cálculo al modificar ticket o descuento.

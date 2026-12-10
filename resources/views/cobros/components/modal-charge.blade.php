@@ -9,6 +9,8 @@
             Verifica los datos del vehículo y el importe antes de confirmar el cobro.
         </div>
 
+        <div id="datos-coneccion"></div>
+
         <div class="receipt-line">
             <span>Placa</span>
             <strong id="charge-plate">—</strong>

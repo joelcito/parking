@@ -20,6 +20,8 @@ return new class extends Migration
             $table->foreign('usuario_eliminador_id')->references('id')->on('usuarios');
             $table->unsignedBigInteger('usuario_eliminador_id')->nullable();
 
+            $table->string('version')->nullable();
+            $table->string('codigo_interno')->nullable();
             $table->foreign('sucursal_id')->references('id')->on('sucursales');
             $table->unsignedBigInteger('sucursal_id')->nullable();
             $table->foreign('cuis_id')->references('id')->on('cuis');
@@ -32,6 +34,7 @@ return new class extends Migration
             $table->string('codigo_control')->nullable();
             $table->string('direccion')->nullable();
             $table->dateTime('fecha_vigencia')->nullable();
+
 
             $table->string('estado')->nullable();
             $table->datetime('deleted_at')->nullable();

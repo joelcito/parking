@@ -2,7 +2,16 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ConfiguracionParqueo;
+use App\Models\Cufd;
+use App\Models\Cuis;
+use App\Models\PuntoVenta;
+use App\Models\Sucursal;
+use App\Models\UrlApiServicioSiat;
+use Carbon\Carbon;
+use Exception;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use SoapFault;
 
 class SiatController extends Controller
@@ -1365,8 +1374,6 @@ class SiatController extends Controller
         return json_encode($data, JSON_UNESCAPED_UNICODE);
     }
 
-    /*
-
     public function verificarComunicacion($url1,$header){
         $wsdl = $url1;
         $aoptions = array(
@@ -1490,6 +1497,7 @@ class SiatController extends Controller
         return json_encode($data, JSON_UNESCAPED_UNICODE);
     }
 
+    /*
     public function recepcionFactura(
         $header,
         $url3,
@@ -1754,10 +1762,11 @@ class SiatController extends Controller
     //     }
     //     return $cufdRescatadoUtilizar;
     // }
+    */
 
-    public function verificarConeccion($empresa_id, $sucursal_id, $cuis_id, $punto_venta_id, $codigoAmbiente)
+    public function verificarConeccion($sucursal_id, $cuis_id, $punto_venta_id, $codigoAmbiente)
     {
-        $empresa = Empresa::find($empresa_id);
+        $configuracion = ConfiguracionParqueo::find(config('control.CONFIGURACION_PARQUEO'));
 
         $cufdRescatadoUtilizar = [
             'estado' => false,
@@ -1765,14 +1774,13 @@ class SiatController extends Controller
             'error'  => null
         ];
 
-        $cufdDelDia = Cufd::where('empresa_id', $empresa_id)
-            ->where('sucursal_id', $sucursal_id)
-            ->where('cuis_id', $cuis_id)
-            ->where('punto_venta_id', $punto_venta_id)
-            ->where('codigo_ambiente', $codigoAmbiente)
-            ->where('version', $empresa->version)
-            ->latest()
-            ->first();
+        $cufdDelDia = Cufd::where('sucursal_id', $sucursal_id)
+                ->where('cuis_id', $cuis_id)
+                ->where('punto_venta_id', $punto_venta_id)
+                ->where('codigo_ambiente', $codigoAmbiente)
+                ->where('version', config('control.VERSION'))
+                ->latest()
+                ->first();
 
         // Verificar si existe un CUFD vigente
         if ($cufdDelDia && Carbon::parse($cufdDelDia->fecha_vigencia)->gt(now())) {
@@ -1792,18 +1800,18 @@ class SiatController extends Controller
 
         $UrlSincronizacion = $urlApiServicioSiat->getUrlCodigos(
             $codigoAmbiente,
-            $empresa->codigo_modalidad,
-            $empresa->version
+            config('control.MODALIDAD'),
+            config('control.VERSION')
         );
 
-        $header           = $empresa->api_token;
+        $header           = $configuracion->api_token;
         $url1             = $UrlSincronizacion->url_servicio;
-        $codigoModalidad  = $empresa->codigo_modalidad;
+        $codigoModalidad  = config('control.MODALIDAD');
         $codigoPuntoVenta = $punto_venta->codigoPuntoVenta;
-        $codigoSistema    = $empresa->codigo_sistema;
+        $codigoSistema    = $configuracion->codigo_sistema;
         $codigoSucursal   = $sucursal->codigo_sucursal;
         $scuis            = $cuis->codigo;
-        $nit              = $empresa->nit;
+        $nit              = $configuracion->nit;
 
         $cufd = json_decode($this->cufd(
             $header,
@@ -1827,14 +1835,13 @@ class SiatController extends Controller
 
             $cufdNew                     = new Cufd();
             $cufdNew->usuario_creador_id = Auth::user()->id;
-            $cufdNew->empresa_id         = $empresa_id;
             $cufdNew->sucursal_id        = $sucursal_id;
             $cufdNew->cuis_id            = $cuis_id;
             $cufdNew->punto_venta_id     = $punto_venta_id;
             $cufdNew->codigo_ambiente    = $codigoAmbiente;
             $cufdNew->codigo             = $respuesta->codigo;
             $cufdNew->direccion          = $respuesta->direccion;
-            $cufdNew->version            = $empresa->version;
+            $cufdNew->version            = config('control.VERSION');
             $cufdNew->codigo_control     = $respuesta->codigoControl;
             $cufdNew->codigo_interno     = $respuesta->codigoInterno ?? null;
             $cufdNew->fecha_vigencia     = Carbon::parse($respuesta->fechaVigencia)->format('Y-m-d H:i:s');
@@ -1852,6 +1859,7 @@ class SiatController extends Controller
         return $cufdRescatadoUtilizar;
     }
 
+    /*
     public function registroEventoSignificativo(
         $header,
         $url4,

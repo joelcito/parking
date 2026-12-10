@@ -2,16 +2,22 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ConfiguracionParqueo;
 use App\Models\Recepcion;
+use App\Models\SiatTipoDocumentoIdentidad;
+use App\Models\SiatTipoMetodoPago;
+use App\Models\SiatTipoMoneda;
+use App\Models\UrlApiServicioSiat;
 use Illuminate\Http\JsonResponse;
 use App\Services\FacturaService;
 use Illuminate\Http\Request;
 use App\Services\RecepcionService;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
 class CobroController extends Controller
 {
-    
+
     public function calcular(
         Request $request,
         Recepcion $recepcion,
@@ -46,6 +52,62 @@ class CobroController extends Controller
                 (float) ($datos['descuento'] ?? 0)
             );
 
+            // AQUI AREMOS LOS DATOS DE FACTURACION
+            $usuario = Auth::user();
+            $puntoVenta = $usuario->puntoVenta;
+            $sucursal = $usuario->sucursal;
+
+            // dd(
+            //     $puntoVenta,
+            //     $sucursal
+            // );
+
+            $cuis = $puntoVenta?->cuisVigente();
+
+            if (!$cuis) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'No se encontro un Cuis Vigente',
+                ], 422);
+            }
+
+            // Obtener URL del servicio SIAT
+            $urlApiServicioSiat = app(UrlApiServicioSiat::class);
+
+            $UrlSincronizacion = $urlApiServicioSiat->getUrlCodigos(
+                config('control.AMBIENTE'),
+                config('control.MODALIDAD'),
+                config('control.VERSION')
+            );
+
+            $configuracion = ConfiguracionParqueo::find(config('control.CONFIGURACION_PARQUEO'));
+
+            $url1 = $UrlSincronizacion->url_servicio;
+            $header = $configuracion->api_token;
+
+             // Instancia del controlador SIAT
+            $siat = app(SiatController::class);
+
+            // Verificar comunicación con Impuestos Nacionales
+            $verificacionSiat = json_decode(
+                $siat->verificarComunicacion(
+                    $url1,
+                    $header
+                )
+            );
+
+            $cufd = $siat->verificarConeccion(
+                                        $sucursal->id,
+                                        $cuis->id,
+                                        $puntoVenta->id,
+                                        config('control.AMBIENTE')
+                                    );
+
+            // Catálogos generales del SIAT
+            $tipoDocumento = SiatTipoDocumentoIdentidad::all();
+            $tipoMetodoPago = SiatTipoMetodoPago::all();
+            $tipoMonedas = SiatTipoMoneda::all();
+
             return response()->json([
                 'success' => true,
                 'message' => 'Importe calculado correctamente.',
@@ -59,17 +121,24 @@ class CobroController extends Controller
                     'multa' => $resultado['multa'],
                     'monto_total' => $resultado['monto_total'],
                     'cobro' => $resultado['cobro'],
+                    'facturacion' => [
+                        'verificacionSiat' => $verificacionSiat,
+                        'cufd'             => $cufd,
+                        'tipoDocumento'    => $tipoDocumento,
+                        'tipoMetodoPago'   => $tipoMetodoPago,
+                        'tipoMonedas'      => $tipoMonedas
+                    ]
                 ],
             ]);
         } catch (\Throwable $e) {
             return response()->json([
                 'success' => false,
-                'message' => $e->getMessage(),
+                'message' => $e->getMessage()." - ".$e->getLine() ." - ".$e->getFile(),
             ], 422);
         }
     }
 
-    
+
     public function confirmar(
     Request $request,
     Recepcion $recepcion,
@@ -116,14 +185,14 @@ class CobroController extends Controller
 
             $usuarioId = (int) auth()->id();
 
-           
+
             $recepcionService->registrarSalida(
                 $recepcionActual,
                 $usuarioId,
                 $usuarioId
             );
 
-            
+
             $datoCobro = $facturaService->registrarCobro(
                 $recepcionActual,
                 (bool) $datos['ticket_perdido'],
@@ -131,7 +200,7 @@ class CobroController extends Controller
                 $datos['metodo_pago']
             );
 
-          
+
             return $facturaService->generarFacturaDelCobro(
                 $recepcionActual,
                 $datoCobro,

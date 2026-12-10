@@ -68,6 +68,7 @@ class CobroController extends Controller
                 return response()->json([
                     'success' => false,
                     'message' => 'No se encontro un Cuis Vigente',
+                    'data' => ['facturacion' => ['cuis' => null]],
                 ], 422);
             }
 
@@ -123,6 +124,7 @@ class CobroController extends Controller
                     'cobro' => $resultado['cobro'],
                     'facturacion' => [
                         'verificacionSiat' => $verificacionSiat,
+                        'cuis'             => $cuis->codigo,
                         'cufd'             => $cufd,
                         'tipoDocumento'    => $tipoDocumento,
                         'tipoMetodoPago'   => $tipoMetodoPago,

@@ -277,6 +277,8 @@
 
                     const datos = response.data;
 
+                    datosFacturacion(datos.facturacion);
+
                     $('#charge-duration').text(
                         formatoDuracion(datos.minutos_estancia)
                     );
@@ -291,6 +293,7 @@
                 .fail(function (xhr, status) {
                     if (status === 'abort') return;
 
+                    datosFacturacion(xhr.responseJSON?.data?.facturacion);
                     limpiarImportes();
                     mostrarErrores(xhr);
                 })
@@ -300,8 +303,43 @@
                 });
         }
 
-        function datosFacturacion(){
-            console.log("CHEEEE");
+        function datosFacturacion(facturacion) {
+            const $estado = $('#datos-coneccion').empty();
+
+            if (!facturacion) {
+                return;
+            }
+
+            if (facturacion.cuis === null) {
+                $estado.append($('<span>').addClass('badge red').text('No existe un CUIS vigente para este usuario.'));
+                return;
+            }
+
+            const { verificacionSiat, cuis, cufd } = facturacion;
+            const respuesta = verificacionSiat?.resultado?.RespuestaComunicacion;
+            const mensajes = respuesta?.mensajesList;
+            const descripcion = (Array.isArray(mensajes) ? mensajes[0] : mensajes)?.descripcion;
+            const conectado = verificacionSiat?.estado === 'success' && respuesta?.transaccion === true;
+
+            if (!conectado) {
+                const detalle = descripcion || verificacionSiat?.msg;
+                const mensaje = detalle ? 'Sin conexión con SIAT | ' + detalle : 'Sin conexión con SIAT';
+                $estado.append($('<span>').addClass('badge red').css('white-space', 'normal').text(mensaje));
+                return;
+            }
+
+            const cufdVigente = cufd?.estado === true;
+            const vigencia = cufd?.cufd?.fecha_vigencia;
+            const estadoCufd = cufdVigente ? 'CUFD vigente' : 'Sin CUFD vigente';
+
+            $estado.append(
+                $('<span>').addClass('badge').text(descripcion || 'Comunicación exitosa con SIAT'),
+                document.createTextNode(' '),
+                $('<span>').addClass('badge').text('CUIS: ' + cuis),
+                document.createTextNode(' '),
+                $('<span>').addClass(cufdVigente ? 'badge' : 'badge red')
+                    .text(cufdVigente && vigencia ? estadoCufd + ' hasta ' + vigencia : estadoCufd)
+            );
         }
 
         // Abrir modal de cobro.
@@ -333,7 +371,6 @@
                 $fila.children('td').eq(3).text().trim() || '—'
             );
 
-            datosFacturacion();
             limpiarImportes();
             consultarImporte();
 

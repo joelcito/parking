@@ -37,7 +37,7 @@
     <script src="{{ asset('assets/parqueo/js/recepcion.js') }}?v={{ filemtime(public_path('assets/parqueo/js/recepcion.js')) }}"></script>
     @endif
     @if (($module ?? '') === 'cobros')
-        <script src="{{ asset('assets/parqueo/js/cobros.js') }}"></script>
+        <script src="{{ asset('assets/parqueo/js/cobros.js') }}?v={{ filemtime(public_path('assets/parqueo/js/cobros.js')) }}"></script>
     @endif
         @if (($module ?? '') === 'facturas')
         <script src="{{ asset('assets/parqueo/js/facturas.js') }}?v={{ filemtime(public_path('assets/parqueo/js/facturas.js')) }}"></script>

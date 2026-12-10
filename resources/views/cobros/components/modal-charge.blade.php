@@ -9,7 +9,7 @@
             Verifica los datos del vehículo y el importe antes de confirmar el cobro.
         </div>
 
-        <div id="datos-coneccion"></div>
+        <div id="datos-coneccion" role="status"></div>
 
         <div class="receipt-line">
             <span>Placa</span>

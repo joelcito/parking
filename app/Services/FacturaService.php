@@ -2,15 +2,17 @@
 
 namespace App\Services;
 
+use App\Models\ConfiguracionCobro;
 use App\Models\Factura;
 use App\Models\Recepcion;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
-use App\Models\ConfiguracionCobro;
 
 class FacturaService
 {
     protected RecepcionService $recepcionService;
+
     protected TarifarioService $tarifarioService;
 
     const MULTA_TICKET_PERDIDO = 50;
@@ -28,7 +30,7 @@ class FacturaService
             ->where('estado', true)
             ->first();
 
-        if (!$configuracion) {
+        if (! $configuracion) {
             throw new \Exception(
                 "No existe una configuración de cobro activa para {$tipoVehiculo}."
             );
@@ -36,92 +38,90 @@ class FacturaService
 
         return $configuracion;
     }
-   
 
-private function calcularTarifaCompleta(
-    string $tipoVehiculo,
-    int $minutos,
-    ConfiguracionCobro $configuracion
-): array {
-    if ($minutos < 0) {
-        throw new \Exception('Los minutos de estancia no son válidos.');
-    }
-
-    $minutosPorDia = 1440;
-    $diasCompletos = intdiv($minutos, $minutosPorDia);
-    $minutosRestantes = $minutos % $minutosPorDia;
-
-    $minutosTolerancia = (int) $configuracion->minutos_tolerancia;
-
-    $tarifas = $this->tarifarioService
-        ->listarActivosPorTipo($tipoVehiculo);
-
-    if ($tarifas->isEmpty()) {
-        throw new \Exception(
-            "No existen tarifas activas configuradas para {$tipoVehiculo}."
-        );
-    }
-
-    $buscarTarifa = function (int $minutosEvaluados) use (
-        $tarifas,
-        $minutosTolerancia
-    ) {
-        foreach ($tarifas as $tarifa) {
-            if (
-                $minutosEvaluados >= $tarifa->desde_minutos &&
-                $minutosEvaluados <= ($tarifa->hasta_minutos + $minutosTolerancia)
-            ) {
-                return $tarifa;
-            }
+    private function calcularTarifaCompleta(
+        string $tipoVehiculo,
+        int $minutos,
+        ConfiguracionCobro $configuracion
+    ): array {
+        if ($minutos < 0) {
+            throw new \Exception('Los minutos de estancia no son válidos.');
         }
 
-        return null;
-    };
+        $minutosPorDia = 1440;
+        $diasCompletos = intdiv($minutos, $minutosPorDia);
+        $minutosRestantes = $minutos % $minutosPorDia;
 
-    // Cada ciclo completo de 24 horas utiliza el último rango del tarifario.
-    // Se evalúa el minuto 1439 porque algunos tarifarios terminan en 23:59.
-    $tarifaCompleta = $buscarTarifa($minutosPorDia - 1);
+        $minutosTolerancia = (int) $configuracion->minutos_tolerancia;
 
-    if ($diasCompletos > 0 && !$tarifaCompleta) {
-        throw new \Exception(
-            "No existe una tarifa aplicable para el ciclo completo de 24 horas de {$tipoVehiculo}."
-        );
-    }
+        $tarifas = $this->tarifarioService
+            ->listarActivosPorTipo($tipoVehiculo);
 
-    $montoDiario = $diasCompletos * (float) ($tarifaCompleta?->precio ?? 0);
-
-    // Los minutos restantes comienzan nuevamente desde cero.
-    $tarifaRestante = null;
-    $montoRestante = 0;
-
-    if ($minutosRestantes > 0) {
-        $tarifaRestante = $buscarTarifa($minutosRestantes);
-
-        if (!$tarifaRestante) {
+        if ($tarifas->isEmpty()) {
             throw new \Exception(
-                "No existe tarifa aplicable para {$tipoVehiculo} con {$minutosRestantes} minutos restantes."
+                "No existen tarifas activas configuradas para {$tipoVehiculo}."
             );
         }
 
-        $montoRestante = (float) $tarifaRestante->precio;
+        $buscarTarifa = function (int $minutosEvaluados) use (
+            $tarifas,
+            $minutosTolerancia
+        ) {
+            foreach ($tarifas as $tarifa) {
+                if (
+                    $minutosEvaluados >= $tarifa->desde_minutos &&
+                    $minutosEvaluados <= ($tarifa->hasta_minutos + $minutosTolerancia)
+                ) {
+                    return $tarifa;
+                }
+            }
+
+            return null;
+        };
+
+        // Cada ciclo completo de 24 horas utiliza el último rango del tarifario.
+        // Se evalúa el minuto 1439 porque algunos tarifarios terminan en 23:59.
+        $tarifaCompleta = $buscarTarifa($minutosPorDia - 1);
+
+        if ($diasCompletos > 0 && ! $tarifaCompleta) {
+            throw new \Exception(
+                "No existe una tarifa aplicable para el ciclo completo de 24 horas de {$tipoVehiculo}."
+            );
+        }
+
+        $montoDiario = $diasCompletos * (float) ($tarifaCompleta?->precio ?? 0);
+
+        // Los minutos restantes comienzan nuevamente desde cero.
+        $tarifaRestante = null;
+        $montoRestante = 0;
+
+        if ($minutosRestantes > 0) {
+            $tarifaRestante = $buscarTarifa($minutosRestantes);
+
+            if (! $tarifaRestante) {
+                throw new \Exception(
+                    "No existe tarifa aplicable para {$tipoVehiculo} con {$minutosRestantes} minutos restantes."
+                );
+            }
+
+            $montoRestante = (float) $tarifaRestante->precio;
+        }
+
+        $subtotal = round($montoDiario + $montoRestante, 2);
+
+        return [
+            'minutos_cobrados' => $minutos,
+            'dias_completos' => $diasCompletos,
+            'minutos_restantes' => $minutosRestantes,
+            'monto_diario' => round($montoDiario, 2),
+            'tarifa_restante' => $tarifaRestante,
+            'monto_restante' => round($montoRestante, 2),
+            'subtotal' => $subtotal,
+            'desde_minutos' => $tarifaRestante?->desde_minutos ?? 0,
+            'hasta_minutos' => $tarifaRestante?->hasta_minutos ?? 0,
+            'precio' => $subtotal,
+        ];
     }
-
-    $subtotal = round($montoDiario + $montoRestante, 2);
-
-    return [
-        'minutos_cobrados' => $minutos,
-        'dias_completos' => $diasCompletos,
-        'minutos_restantes' => $minutosRestantes,
-        'monto_diario' => round($montoDiario, 2),
-        'tarifa_restante' => $tarifaRestante,
-        'monto_restante' => round($montoRestante, 2),
-        'subtotal' => $subtotal,
-        'desde_minutos' => $tarifaRestante?->desde_minutos ?? 0,
-        'hasta_minutos' => $tarifaRestante?->hasta_minutos ?? 0,
-        'precio' => $subtotal,
-    ];
-}
-
 
     public function listar(): Collection
     {
@@ -153,12 +153,12 @@ private function calcularTarifaCompleta(
         return Factura::where('estado', 'pagada')->get();
     }
 
-   public function calcularMontoACobrar(
+    public function calcularMontoACobrar(
         Recepcion $recepcion,
         bool $ticketPerdido = false,
         float $descuento = 0
     ): array {
-        if (!in_array($recepcion->estado, ['activo', 'finalizado'], true)) {
+        if (! in_array($recepcion->estado, ['activo', 'finalizado'], true)) {
             throw new \Exception(
                 'Solo se pueden calcular montos para recepciones activas o finalizadas.'
             );
@@ -170,19 +170,19 @@ private function calcularTarifaCompleta(
 
         $auto = $recepcion->auto;
 
-       if (!$auto) {
-    throw new \Exception('No se encontró el vehículo de la recepción.');
-}
+        if (! $auto) {
+            throw new \Exception('No se encontró el vehículo de la recepción.');
+        }
 
-if ($auto->categoria_parqueo !== 'cliente') {
-    throw new \Exception(
-        'Solo los vehículos de clientes generan cobros y facturas.'
-    );
-}
+        if ($auto->categoria_parqueo !== 'cliente') {
+            throw new \Exception(
+                'Solo los vehículos de clientes generan cobros y facturas.'
+            );
+        }
 
         // Para una recepción activa, calcular hasta el momento actual.
         if ($recepcion->estado === 'activo') {
-            $minutos = (int) \Carbon\Carbon::parse(
+            $minutos = (int) Carbon::parse(
                 $recepcion->fecha_hora_ingreso
             )->diffInMinutes(now());
         } else {
@@ -238,7 +238,7 @@ if ($auto->categoria_parqueo !== 'cliente') {
             $recepcionActual = Recepcion::lockForUpdate()
                 ->find($recepcion->id);
 
-            if (!$recepcionActual) {
+            if (! $recepcionActual) {
                 throw new \Exception('La recepción no existe.');
             }
 
@@ -275,274 +275,268 @@ if ($auto->categoria_parqueo !== 'cliente') {
         });
     }
 
-    
-public function generarFacturaDelCobro(
-    Recepcion $recepcion,
-    array $datoCobro,
-    array $datosFactura,
-    int $usuarioCreadorId
-): Factura {
-    return DB::transaction(function () use (
-        $recepcion,
-        $datoCobro,
-        $datosFactura,
-        $usuarioCreadorId
-    ) {
-        $recepcionActual = Recepcion::lockForUpdate()
-            ->find($recepcion->id);
+    public function generarFacturaDelCobro(
+        Recepcion $recepcion,
+        array $datoCobro,
+        array $datosFactura,
+        int $usuarioCreadorId
+    ): Factura {
+        return DB::transaction(function () use (
+            $recepcion,
+            $datoCobro,
+            $datosFactura,
+            $usuarioCreadorId
+        ) {
+            $recepcionActual = Recepcion::lockForUpdate()
+                ->find($recepcion->id);
 
-        if (!$recepcionActual) {
-            throw new \Exception('La recepción no existe.');
-        }
+            if (! $recepcionActual) {
+                throw new \Exception('La recepción no existe.');
+            }
 
-        if ($recepcionActual->estado !== 'finalizado') {
-            throw new \Exception(
-                'Solo se pueden facturar recepciones finalizadas.'
-            );
-        }
-
-        if ($recepcionActual->factura()->exists()) {
-            throw new \Exception(
-                'Esta recepción ya tiene una factura generada.'
-            );
-        }
-
-        $camposObligatorios = [
-            'recepcion_id',
-            'auto_id',
-            'minutos_estancia',
-            'tarifa',
-            'subtotal',
-            'descuento',
-            'ticket_perdido',
-            'multa',
-            'monto_total',
-            'metodo_pago',
-        ];
-
-        foreach ($camposObligatorios as $campo) {
-            if (!array_key_exists($campo, $datoCobro)) {
+            if ($recepcionActual->estado !== 'finalizado') {
                 throw new \Exception(
-                    "Falta el dato obligatorio: {$campo}."
+                    'Solo se pueden facturar recepciones finalizadas.'
                 );
             }
-        }
 
-        if ((int) $datoCobro['recepcion_id'] !== $recepcionActual->id) {
-            throw new \Exception(
-                'Los datos del cobro no corresponden a esta recepción.'
-            );
-        }
-
-        $auto = $recepcionActual->auto;
-
-        if (!$auto || (int) $datoCobro['auto_id'] !== $auto->id) {
-            throw new \Exception(
-                'Los datos del vehículo no corresponden a esta recepción.'
-            );
-        }
-
-        if (!is_bool($datoCobro['ticket_perdido'])) {
-            throw new \Exception(
-                'El indicador de ticket perdido no es válido.'
-            );
-        }
-
-        foreach (['subtotal', 'descuento', 'multa', 'monto_total'] as $campo) {
-            if (!is_numeric($datoCobro[$campo]) || (float) $datoCobro[$campo] < 0) {
+            if ($recepcionActual->factura()->exists()) {
                 throw new \Exception(
-                    "El importe {$campo} no es válido."
+                    'Esta recepción ya tiene una factura generada.'
                 );
             }
-        }
 
-        if (!is_array($datoCobro['tarifa'])) {
-            throw new \Exception('Los datos de tarifa son inválidos.');
-        }
+            $camposObligatorios = [
+                'recepcion_id',
+                'auto_id',
+                'minutos_estancia',
+                'tarifa',
+                'subtotal',
+                'descuento',
+                'ticket_perdido',
+                'multa',
+                'monto_total',
+                'metodo_pago',
+            ];
 
-        // Recalcular los importes utilizando la configuración vigente.
-        $resultado = $this->calcularMontoACobrar(
-            $recepcionActual,
-            $datoCobro['ticket_perdido'],
-            (float) $datoCobro['descuento']
-        );
-
-        if ((int) $datoCobro['minutos_estancia'] !== $resultado['minutos_estancia']) {
-            throw new \Exception(
-                'Los minutos de estancia no coinciden.'
-            );
-        }
-
-        if (
-            round((float) $datoCobro['subtotal'], 2) !==
-            round($resultado['subtotal'], 2)
-        ) {
-            throw new \Exception(
-                'El subtotal no coincide con la tarifa calculada.'
-            );
-        }
-
-        if (
-            round((float) $datoCobro['multa'], 2) !==
-            round($resultado['multa'], 2)
-        ) {
-            throw new \Exception(
-                'La multa no coincide con la configuración de cobro.'
-            );
-        }
-
-        if (
-            round((float) $datoCobro['monto_total'], 2) !==
-            round($resultado['monto_total'], 2)
-        ) {
-            throw new \Exception(
-                'El monto total no coincide con el cálculo.'
-            );
-        }
-
-        $cobro = $resultado['cobro'];
-
-        $tarifaRestante = $cobro['tarifa_restante'];
-
-        $descripcionTarifa = $datosFactura['descripcion_tarifa']
-            ?? null;
-
-        if (!$descripcionTarifa) {
-            $partes = [];
-
-            if ($cobro['dias_completos'] > 0) {
-                $partes[] = $cobro['dias_completos']
-                    . ' día(s) completo(s): Bs '
-                    . number_format($cobro['monto_diario'], 2, '.', '');
+            foreach ($camposObligatorios as $campo) {
+                if (! array_key_exists($campo, $datoCobro)) {
+                    throw new \Exception(
+                        "Falta el dato obligatorio: {$campo}."
+                    );
+                }
             }
 
-            if ($tarifaRestante) {
-                $partes[] = 'Tiempo restante '
-                    . $cobro['minutos_restantes']
-                    . ' minutos, tarifa '
-                    . $tarifaRestante->desde_minutos
-                    . '-'
-                    . $tarifaRestante->hasta_minutos
-                    . ' minutos: Bs '
-                    . number_format($cobro['monto_restante'], 2, '.', '');
+            if ((int) $datoCobro['recepcion_id'] !== $recepcionActual->id) {
+                throw new \Exception(
+                    'Los datos del cobro no corresponden a esta recepción.'
+                );
             }
 
-            $descripcionTarifa = implode(' + ', $partes);
-        }
+            $auto = $recepcionActual->auto;
 
-        $facturaData = [
-            'recepcion_id' => $recepcionActual->id,
-            'numero' => $datosFactura['numero'] ?? null,
-            'nit_cliente' => $datosFactura['nit_cliente'] ?? null,
-            'razon_social_cliente' => $datosFactura['razon_social_cliente'] ?? null,
-            'tipo_vehiculo' => $auto->tipo,
-            'minutos_cobrados' => $cobro['minutos_cobrados'],
-            'desde_minutos' => $cobro['desde_minutos'],
-            'hasta_minutos' => $cobro['hasta_minutos'],
-            'precio_aplicado' => $cobro['precio'],
-            'descripcion_tarifa' => $descripcionTarifa,
-            'subtotal' => $resultado['subtotal'],
-            'descuento' => $resultado['descuento'],
-            'ticket_perdido' => $datoCobro['ticket_perdido'],
-            'multa_ticket_perdido' => $resultado['multa'],
-            'monto_total' => $resultado['monto_total'],
-            'metodo_pago' => $datoCobro['metodo_pago'],
-            'fecha_emision' => now(),
-            'estado' => 'pagada',
-            'usuario_creador_id' => $usuarioCreadorId,
-        ];
+            if (! $auto || (int) $datoCobro['auto_id'] !== $auto->id) {
+                throw new \Exception(
+                    'Los datos del vehículo no corresponden a esta recepción.'
+                );
+            }
 
-        return Factura::create($facturaData);
-    });
-}
+            if (! is_bool($datoCobro['ticket_perdido'])) {
+                throw new \Exception(
+                    'El indicador de ticket perdido no es válido.'
+                );
+            }
 
-  
-public function anular(Factura $factura, int $usuarioModificadorId): Factura
-{
-    return DB::transaction(function () use ($factura, $usuarioModificadorId) {
-        $facturaActual = Factura::lockForUpdate()->find($factura->id);
+            foreach (['subtotal', 'descuento', 'multa', 'monto_total'] as $campo) {
+                if (! is_numeric($datoCobro[$campo]) || (float) $datoCobro[$campo] < 0) {
+                    throw new \Exception(
+                        "El importe {$campo} no es válido."
+                    );
+                }
+            }
 
-        if (!$facturaActual) {
-            throw new \Exception('La factura no existe.');
-        }
+            if (! is_array($datoCobro['tarifa'])) {
+                throw new \Exception('Los datos de tarifa son inválidos.');
+            }
 
-        if ($facturaActual->estado === 'pagada') {
-            throw new \Exception('No se pueden anular facturas pagadas.');
-        }
+            // Recalcular los importes utilizando la configuración vigente.
+            $resultado = $this->calcularMontoACobrar(
+                $recepcionActual,
+                $datoCobro['ticket_perdido'],
+                (float) $datoCobro['descuento']
+            );
 
-        if ($facturaActual->estado === 'anulada') {
-            throw new \Exception('Esta factura ya fue anulada.');
-        }
+            if ((int) $datoCobro['minutos_estancia'] !== $resultado['minutos_estancia']) {
+                throw new \Exception(
+                    'Los minutos de estancia no coinciden.'
+                );
+            }
 
-        $facturaActual->estado = 'anulada';
-        $facturaActual->usuario_modificador_id = $usuarioModificadorId;
-        $facturaActual->save();
+            if (
+                round((float) $datoCobro['subtotal'], 2) !==
+                round($resultado['subtotal'], 2)
+            ) {
+                throw new \Exception(
+                    'El subtotal no coincide con la tarifa calculada.'
+                );
+            }
 
-        return $facturaActual->fresh();
-    });
-}
+            if (
+                round((float) $datoCobro['multa'], 2) !==
+                round($resultado['multa'], 2)
+            ) {
+                throw new \Exception(
+                    'La multa no coincide con la configuración de cobro.'
+                );
+            }
 
+            if (
+                round((float) $datoCobro['monto_total'], 2) !==
+                round($resultado['monto_total'], 2)
+            ) {
+                throw new \Exception(
+                    'El monto total no coincide con el cálculo.'
+                );
+            }
 
-    
-public function actualizar(Factura $factura, array $data, int $usuarioModificadorId): Factura
-{
-    return DB::transaction(function () use ($factura, $data, $usuarioModificadorId) {
-        $facturaActual = Factura::lockForUpdate()->find($factura->id);
+            $cobro = $resultado['cobro'];
 
-        if (!$facturaActual) {
-            throw new \Exception('La factura no existe.');
-        }
+            $tarifaRestante = $cobro['tarifa_restante'];
 
-        if ($facturaActual->estado === 'pagada') {
-            throw new \Exception('No se pueden modificar facturas pagadas.');
-        }
+            $descripcionTarifa = $datosFactura['descripcion_tarifa']
+                ?? null;
 
-        if ($facturaActual->estado === 'anulada') {
-            throw new \Exception('No se pueden modificar facturas anuladas.');
-        }
+            if (! $descripcionTarifa) {
+                $partes = [];
 
-        $camposPermitidos = [
-            'numero',
-            'nit_cliente',
-            'razon_social_cliente',
-            'descripcion_tarifa',
-        ];
+                if ($cobro['dias_completos'] > 0) {
+                    $partes[] = $cobro['dias_completos']
+                        .' día(s) completo(s): Bs '
+                        .number_format($cobro['monto_diario'], 2, '.', '');
+                }
 
-        $data = array_intersect_key($data, array_flip($camposPermitidos));
+                if ($tarifaRestante) {
+                    $partes[] = 'Tiempo restante '
+                        .$cobro['minutos_restantes']
+                        .' minutos, tarifa '
+                        .$tarifaRestante->desde_minutos
+                        .'-'
+                        .$tarifaRestante->hasta_minutos
+                        .' minutos: Bs '
+                        .number_format($cobro['monto_restante'], 2, '.', '');
+                }
 
-        if (empty($data)) {
-            throw new \Exception('No hay datos válidos para actualizar.');
-        }
+                $descripcionTarifa = implode(' + ', $partes);
+            }
 
-        $data['usuario_modificador_id'] = $usuarioModificadorId;
+            $facturaData = [
+                'recepcion_id' => $recepcionActual->id,
+                'numero' => $datosFactura['numero'] ?? null,
+                'nit_cliente' => $datosFactura['nit_cliente'] ?? null,
+                'razon_social_cliente' => $datosFactura['razon_social_cliente'] ?? null,
+                'tipo_vehiculo' => $auto->tipo,
+                'minutos_cobrados' => $cobro['minutos_cobrados'],
+                'desde_minutos' => $cobro['desde_minutos'],
+                'hasta_minutos' => $cobro['hasta_minutos'],
+                'precio_aplicado' => $cobro['precio'],
+                'descripcion_tarifa' => $descripcionTarifa,
+                'subtotal' => $resultado['subtotal'],
+                'descuento' => $resultado['descuento'],
+                'ticket_perdido' => $datoCobro['ticket_perdido'],
+                'multa_ticket_perdido' => $resultado['multa'],
+                'monto_total' => $resultado['monto_total'],
+                'metodo_pago' => $datoCobro['metodo_pago'],
+                'fecha_emision' => now(),
+                'estado' => 'pagada',
+                'usuario_creador_id' => $usuarioCreadorId,
+            ];
 
-        $facturaActual->update($data);
+            return Factura::create($facturaData);
+        });
+    }
 
-        return $facturaActual->fresh();
-    });
-}
+    public function anular(Factura $factura, int $usuarioModificadorId): Factura
+    {
+        return DB::transaction(function () use ($factura, $usuarioModificadorId) {
+            $facturaActual = Factura::lockForUpdate()->find($factura->id);
 
+            if (! $facturaActual) {
+                throw new \Exception('La factura no existe.');
+            }
 
-   
-public function eliminar(Factura $factura, int $usuarioEliminadorId): bool
-{
-    return DB::transaction(function () use ($factura, $usuarioEliminadorId) {
-        $facturaActual = Factura::lockForUpdate()->find($factura->id);
+            if ($facturaActual->estado === 'pagada') {
+                throw new \Exception('No se pueden anular facturas pagadas.');
+            }
 
-        if (!$facturaActual) {
-            throw new \Exception('La factura no existe.');
-        }
+            if ($facturaActual->estado === 'anulada') {
+                throw new \Exception('Esta factura ya fue anulada.');
+            }
 
-        if ($facturaActual->estado === 'pagada') {
-            throw new \Exception('No se pueden eliminar facturas pagadas.');
-        }
+            $facturaActual->estado = 'anulada';
+            $facturaActual->usuario_modificador_id = $usuarioModificadorId;
+            $facturaActual->save();
 
-        $facturaActual->usuario_eliminador_id = $usuarioEliminadorId;
-        $facturaActual->save();
+            return $facturaActual->fresh();
+        });
+    }
 
-        return $facturaActual->delete();
-    });
-}
+    public function actualizar(Factura $factura, array $data, int $usuarioModificadorId): Factura
+    {
+        return DB::transaction(function () use ($factura, $data, $usuarioModificadorId) {
+            $facturaActual = Factura::lockForUpdate()->find($factura->id);
+
+            if (! $facturaActual) {
+                throw new \Exception('La factura no existe.');
+            }
+
+            if ($facturaActual->estado === 'pagada') {
+                throw new \Exception('No se pueden modificar facturas pagadas.');
+            }
+
+            if ($facturaActual->estado === 'anulada') {
+                throw new \Exception('No se pueden modificar facturas anuladas.');
+            }
+
+            $camposPermitidos = [
+                'numero',
+                'nit_cliente',
+                'razon_social_cliente',
+                'descripcion_tarifa',
+            ];
+
+            $data = array_intersect_key($data, array_flip($camposPermitidos));
+
+            if (empty($data)) {
+                throw new \Exception('No hay datos válidos para actualizar.');
+            }
+
+            $data['usuario_modificador_id'] = $usuarioModificadorId;
+
+            $facturaActual->update($data);
+
+            return $facturaActual->fresh();
+        });
+    }
+
+    public function eliminar(Factura $factura, int $usuarioEliminadorId): bool
+    {
+        return DB::transaction(function () use ($factura, $usuarioEliminadorId) {
+            $facturaActual = Factura::lockForUpdate()->find($factura->id);
+
+            if (! $facturaActual) {
+                throw new \Exception('La factura no existe.');
+            }
+
+            if ($facturaActual->estado === 'pagada') {
+                throw new \Exception('No se pueden eliminar facturas pagadas.');
+            }
+
+            $facturaActual->usuario_eliminador_id = $usuarioEliminadorId;
+            $facturaActual->save();
+
+            return $facturaActual->delete();
+        });
+    }
 
     public function restaurar(int $id): ?Factura
     {

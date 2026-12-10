@@ -8,6 +8,8 @@
         let recepcionActual = null;
         let consultaActual = null;
         let calculoValido = false;
+        let consultaNit = null;
+        let nitVerificado = null;
 
         // Paginación
         let paginaActual = 1;
@@ -303,11 +305,106 @@
                 });
         }
 
+        function cargarCatalogo(selector, registros, predeterminado) {
+            const $select = $(selector);
+            const anterior = $select.val();
+            $select.empty().append($('<option>').val('').text('Seleccione una opción'));
+            (registros || []).forEach(function (registro) {
+                $select.append($('<option>').val(registro.tipo_clasificador).text(registro.descripcion));
+            });
+            const existe = valor => $select.find('option').toArray().some(opcion => opcion.value === String(valor));
+            $select.val(anterior && existe(anterior) ? anterior : (existe(predeterminado) ? String(predeterminado) : ''));
+            $select.trigger('change.select2');
+        }
+
+        function reiniciarVerificacionNit() {
+            if (consultaNit) {
+                consultaNit.abort();
+                consultaNit = null;
+            }
+            nitVerificado = null;
+            $('#charge-nit-status').empty().removeClass('charge-nit-alert success warning error loading');
+            $('#charge-exception').prop('checked', false).prop('disabled', true);
+            $('#charge-exception-section').prop('hidden', true);
+            $('#charge-verify-nit').prop('disabled', false);
+        }
+
+        function actualizarDocumento() {
+            reiniciarVerificacionNit();
+            const tipo = $('#charge-document-type').val();
+            $('#charge-verify-nit').prop('hidden', tipo !== '5');
+            $('#charge-complement-section').prop('hidden', tipo !== '1');
+            $('#charge-complement').prop('disabled', tipo !== '1');
+            if (tipo !== '1') {
+                $('#charge-complement').val('');
+            }
+        }
+
+        $(document).on('change', '#charge-document-type', actualizarDocumento);
+        $(document).on('input', '#tax-id', reiniciarVerificacionNit);
+        $(document).on('change', '#charge-emission', function () {
+            const offline = $(this).val() === 'offline';
+            $('#charge-offline-section').prop('hidden', !offline).prop('disabled', !offline);
+            $('#charge-use-cafc').trigger('change');
+        });
+        $(document).on('change', '#charge-use-cafc', function () {
+            const usaCafc = $(this).val() === 'Si';
+            $('#charge-cafc-section').prop('hidden', !usaCafc);
+            $('#charge-cafc-number').prop('disabled', !usaCafc).prop('required', usaCafc);
+        });
+        $(document).on('click', '#charge-verify-nit', function () {
+            const nit = $('#tax-id').val().trim();
+            reiniciarVerificacionNit();
+            if (!/^\d+$/.test(nit)) {
+                $('#charge-nit-status').addClass('charge-nit-alert warning').text('Ingrese un NIT numérico.');
+                return;
+            }
+            const $boton = $(this).prop('disabled', true);
+            $('#charge-nit-status').addClass('charge-nit-alert loading').text('Verificando NIT con SIAT…');
+            consultaNit = request({
+                url: $form.data('verify-nit-url'),
+                method: 'POST',
+                data: { nit }
+            }).done(function (respuesta) {
+                nitVerificado = respuesta.valido ? nit : null;
+                $('#charge-nit-status').removeClass('loading').addClass(
+                    respuesta.valido ? 'success' : (respuesta.permite_excepcion ? 'warning' : 'error')
+                ).text(respuesta.message);
+                $('#charge-exception-section').prop('hidden', !respuesta.permite_excepcion);
+                $('#charge-exception').prop('disabled', !respuesta.permite_excepcion)
+                    .prop('checked', respuesta.permite_excepcion === true);
+            }).fail(function (xhr, estado) {
+                if (estado !== 'abort') {
+                    $('#charge-nit-status').removeClass('loading').addClass('error')
+                        .text(xhr.responseJSON?.message || 'No se pudo verificar el NIT.');
+                }
+            }).always(function () {
+                consultaNit = null;
+                $boton.prop('disabled', false);
+            });
+        });
+        $(document).on('blur', '#tax-id', function () {
+            if ($('#charge-document-type').val() === '5' && $(this).val().trim()) {
+                $('#charge-verify-nit').trigger('click');
+            }
+        });
+
         function datosFacturacion(facturacion) {
             const $estado = $('#datos-coneccion').empty();
 
             if (!facturacion) {
                 return;
+            }
+
+            cargarCatalogo('#charge-document-type', facturacion.tipoDocumento, 5);
+            cargarCatalogo('#charge-currency', facturacion.tipoMonedas, 1);
+            $('#charge-verify-nit').prop('hidden', $('#charge-document-type').val() !== '5');
+            const cufdActual = facturacion.cufd?.cufd;
+            const $cufd = $('#charge-offline-cufd');
+            if (cufdActual?.id && !$cufd.find('option').toArray().some(opcion => opcion.value === String(cufdActual.id))) {
+                $cufd.append($('<option>').val(cufdActual.id).text(
+                    `${cufdActual.codigo_control} | Hasta ${cufdActual.fecha_vigencia}`
+                ));
             }
 
             if (facturacion.cuis === null) {
@@ -357,6 +454,9 @@
             }
 
             $form[0].reset();
+            reiniciarVerificacionNit();
+            actualizarDocumento();
+            $('#charge-emission').trigger('change');
 
             const $fila = $(this).closest('tr');
 
@@ -398,6 +498,17 @@
                 return;
             }
 
+            if ($('#charge-emission').val() === 'offline') {
+                notify('La emisión fiscal fuera de línea está pendiente de integración.', 'warning');
+                return;
+            }
+
+            if ($('#charge-document-type').val() === '5' &&
+                nitVerificado !== $('#tax-id').val().trim() && !$('#charge-exception').is(':checked')) {
+                notify('Verifique el NIT antes de confirmar el cobro.', 'warning');
+                return;
+            }
+
             const $boton = $form.find('[type="submit"]');
             $boton.prop('disabled', true);
 
@@ -409,7 +520,12 @@
                     descuento: Number($('#charge-discount').val() || 0),
                     metodo_pago: $('#payment').val(),
                     nit_cliente: $('#tax-id').val(),
-                    razon_social_cliente: $('#client').val()
+                    razon_social_cliente: $('#client').val(),
+                    tipo_documento: $('#charge-document-type').val(),
+                    tipo_moneda: $('#charge-currency').val(),
+                    complemento: $('#charge-complement').val(),
+                    excepcion: $('#charge-exception').is(':checked') ? 1 : 0,
+                    tipo_facturacion: $('#charge-emission').val()
                 }
             })
                 .done(function (response) {

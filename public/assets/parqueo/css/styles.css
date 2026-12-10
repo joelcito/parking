@@ -50,6 +50,157 @@
     border-color: #fcf2f2;
 }
 
+#modal .modal-dialog:has(#charge-form) {
+    max-width: 900px;
+}
+
+#charge-form .charge-billing-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px 16px;
+    margin: 18px 0 12px;
+}
+
+#charge-form .charge-billing-field {
+    min-width: 0;
+}
+
+#charge-form .charge-document-fields {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+}
+
+#charge-form .charge-document-number {
+    flex: 1;
+    min-width: 0;
+}
+
+#charge-form #charge-complement-section {
+    flex: 0 0 72px;
+    min-width: 0;
+}
+
+#charge-form .charge-billing-field label {
+    display: block;
+    margin-bottom: 8px;
+}
+
+#charge-form .charge-billing-field .input,
+#charge-form .charge-billing-field select:not(.select2-hidden-accessible) {
+    width: 100%;
+    margin-bottom: 0;
+    min-height: 42px;
+}
+
+#charge-form .charge-billing-field > .select2-container {
+    width: 100% !important;
+    min-width: 0;
+}
+
+#modal .modal-dialog:has(#charge-form) > .select2-container--open {
+    z-index: 1060;
+}
+
+#modal .modal-dialog:has(#charge-form) > .select2-container--open .select2-results__options {
+    max-height: 160px;
+}
+
+#charge-form .charge-billing-field .select2-selection--single {
+    height: 42px;
+}
+
+#charge-form .charge-billing-field .select2-selection__rendered {
+    line-height: 40px;
+}
+
+#charge-form .charge-billing-field .select2-selection__arrow {
+    height: 40px;
+}
+
+#charge-form .charge-billing-extras {
+    margin-bottom: 18px;
+}
+
+#charge-form #charge-verify-nit {
+    padding-left: 0;
+}
+
+#charge-nit-status.charge-nit-alert {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 8px 0 14px;
+    padding: 12px 15px;
+    border: 1px solid #dce4ee;
+    border-radius: 8px;
+    background: #f3f6fa;
+    color: #52647c;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.5;
+}
+
+#charge-nit-status.charge-nit-alert::before {
+    content: 'i';
+    display: grid;
+    place-items: center;
+    flex: 0 0 24px;
+    height: 24px;
+    border: 1px solid currentColor;
+    border-radius: 50%;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+#charge-nit-status.success {
+    border-color: #b9dfcb;
+    background: #edf8f1;
+    color: #19734f;
+}
+
+#charge-nit-status.success::before {
+    content: '✓';
+    background: #19734f;
+    color: #fff;
+    border-color: #19734f;
+}
+
+#charge-nit-status.warning {
+    border-color: #f0d69b;
+    background: #fff8e8;
+    color: #8b6115;
+}
+
+#charge-nit-status.error {
+    border-color: #efc2c2;
+    background: #fff1f1;
+    color: #ad3434;
+}
+
+#charge-nit-status.warning::before,
+#charge-nit-status.error::before {
+    content: '!';
+}
+
+#charge-form #charge-offline-section {
+    margin-top: 16px;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg);
+}
+
+@media (max-width: 650px) {
+    #charge-form .charge-billing-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #modal .modal-dialog:has(#charge-form) {
+        max-width: calc(100% - 2rem);
+    }
+}
+
 .form-row.configuracion-datos-generales {
     grid-template-columns: repeat(3, minmax(0, 1fr));
 }

@@ -2112,6 +2112,7 @@ class SiatController extends Controller
         }
         return json_encode($data, JSON_UNESCAPED_UNICODE);
     }
+    */
 
     public function verificarNit(
         $url1,
@@ -2175,6 +2176,7 @@ class SiatController extends Controller
         }
         return json_encode($data, JSON_UNESCAPED_UNICODE);
     }
+    /*
 
     // ****************** RECEPCION DE COMPRAS ******************
 

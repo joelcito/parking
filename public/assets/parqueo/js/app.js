@@ -30,12 +30,31 @@
         $context.find('select.js-select2').each(function () {
             const $select = $(this);
             if ($select.hasClass('select2-hidden-accessible')) return;
+            const $dropdownParent = $select.closest('#charge-form').length
+                ? $select.closest('.modal-dialog')
+                : $select.closest('.modal');
             $select.select2({
                 language: 'es',
                 width: '100%',
-                dropdownParent: $select.closest('.modal').length ? $select.closest('.modal') : $(document.body),
+                dropdownParent: $dropdownParent.length ? $dropdownParent : $(document.body),
                 minimumResultsForSearch: 6,
             });
+
+            if ($select.closest('#charge-form').length) {
+                const dropdown = $select.data('select2').dropdown;
+                dropdown._positionDropdown = function () {
+                    const field = this.$container[0].getBoundingClientRect();
+                    const parent = this.$dropdownContainer.offsetParent()[0];
+                    const bounds = parent.getBoundingClientRect();
+
+                    this.$dropdown.removeClass('select2-dropdown--above').addClass('select2-dropdown--below');
+                    this.$container.removeClass('select2-container--above').addClass('select2-container--below');
+                    this.$dropdownContainer.css({
+                        top: field.bottom - bounds.top + parent.scrollTop - parent.clientTop,
+                        left: field.left - bounds.left + parent.scrollLeft - parent.clientLeft,
+                    });
+                };
+            }
         });
 
         $context.find('table[data-datatable]:has(tbody)').each(function () {

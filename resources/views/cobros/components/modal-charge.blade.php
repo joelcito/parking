@@ -31,7 +31,7 @@
             <strong id="charge-duration">—</strong>
         </div>
 
-        <form id="charge-form">
+        <form id="charge-form" data-verify-nit-url="{{ route('cobros.verificar-nit') }}">
             <input type="hidden" name="recepcion_id" id="charge-recepcion-id">
 
             <label>
@@ -75,30 +75,101 @@
                 <span id="charge-total">Bs 0,00</span>
             </div>
 
-            <label for="client">Nombre o razón social</label>
-            <input
-                id="client"
-                name="razon_social_cliente"
-                class="input"
-                placeholder="Consumidor final"
-            >
+            <h3>Datos de facturación</h3>
 
-            <label for="tax-id">NIT o identificación fiscal (opcional)</label>
-            <input
-                id="tax-id"
-                name="nit_cliente"
-                class="input"
-                placeholder="Ingrese NIT o identificación"
-            >
+            <div class="charge-billing-grid">
+                <div class="charge-billing-field">
+                    <label for="charge-currency">Moneda</label>
+                    <select id="charge-currency" name="tipo_moneda" class="js-select2" required>
+                        <option value="">Cargando monedas…</option>
+                    </select>
+                </div>
+                <div class="charge-billing-field">
+                    <label for="charge-document-type">Tipo de documento</label>
+                    <select id="charge-document-type" name="tipo_documento" class="js-select2" required>
+                        <option value="">Cargando documentos…</option>
+                    </select>
+                </div>
+                <div class="charge-billing-field charge-document-fields">
+                    <div class="charge-document-number">
+                    <label for="tax-id">NIT o número de documento</label>
+                    <input
+                        id="tax-id"
+                        name="nit_cliente"
+                        class="input"
+                        placeholder="Ingrese NIT o identificación"
+                        required
+                        maxlength="30"
+                    >
+                    </div>
+                    <div id="charge-complement-section" hidden>
+                        <label for="charge-complement">Compl.</label>
+                        <input id="charge-complement" name="complemento" class="input" placeholder="Ej. 1A" maxlength="10" disabled>
+                    </div>
+                </div>
+                <div class="charge-billing-field">
+                    <label for="client">Nombre o razón social</label>
+                    <input id="client" name="razon_social_cliente" class="input" placeholder="Consumidor final">
+                </div>
+                <div class="charge-billing-field">
+                    <label for="charge-emission">Tipo de facturación</label>
+                    <select id="charge-emission" name="tipo_facturacion" class="input">
+                        <option value="online">En línea</option>
+                        <option value="offline">Fuera de línea</option>
+                    </select>
+                </div>
+                <div class="charge-billing-field">
+                    <label for="payment">Método de pago</label>
+                    <select class="js-select2" id="payment" name="metodo_pago" required>
+                        <option value="">Seleccione un método</option>
+                        <option value="efectivo">Efectivo</option>
+                        <option value="tarjeta">Tarjeta</option>
+                        <option value="transferencia">Transferencia</option>
+                        <option value="pago_movil">Pago móvil</option>
+                    </select>
+                </div>
+            </div>
+            <div class="charge-billing-extras">
+            <button type="button" class="text-button" id="charge-verify-nit" hidden>Verificar NIT</button>
+            <div id="charge-nit-status" role="status" aria-live="polite"></div>
 
-            <label for="payment">Método de pago</label>
-            <select class="js-select2" id="payment" name="metodo_pago" required>
-                <option value="">Seleccione un método</option>
-                <option value="efectivo">Efectivo</option>
-                <option value="tarjeta">Tarjeta</option>
-                <option value="transferencia">Transferencia</option>
-                <option value="pago_movil">Pago móvil</option>
-            </select>
+            <div id="charge-exception-section" hidden>
+                <label><input type="checkbox" id="charge-exception" name="excepcion" value="1" disabled> Enviar con excepción</label>
+            </div>
+
+            <fieldset id="charge-offline-section" hidden disabled>
+                <legend>Facturación fuera de línea</legend>
+                <div class="charge-billing-grid">
+                <div class="charge-billing-field">
+                <label for="charge-offline-date">Fecha de emisión</label>
+                <input type="date" id="charge-offline-date" name="fecha_emision_offLine" class="input" required>
+                </div>
+                <div class="charge-billing-field">
+                <label for="charge-offline-time">Hora de emisión</label>
+                <input type="time" id="charge-offline-time" name="hora_emision_offLine" class="input" required>
+                </div>
+                <div class="charge-billing-field">
+                <label for="charge-offline-cufd">CUFD para la emisión</label>
+                <select id="charge-offline-cufd" name="cufd_offLine" class="input" required>
+                    <option value="">Seleccione un CUFD</option>
+                </select>
+                </div>
+                <div class="charge-billing-field">
+                <label for="charge-use-cafc">Uso del CAFC</label>
+                <select id="charge-use-cafc" name="uso_cafc" class="input">
+                    <option value="No">No</option>
+                    <option value="Si">Sí</option>
+                </select>
+                </div>
+                <div id="charge-cafc-section" class="charge-billing-field" hidden>
+                    <label for="charge-cafc-number">Número de factura CAFC</label>
+                    <input type="number" id="charge-cafc-number" name="numero_factura_cafc" class="input" min="1" step="1" disabled>
+                </div>
+                </div>
+                <p class="notice">La emisión fiscal fuera de línea está pendiente de integración.</p>
+            </fieldset>
+
+            </div>
 
             <button class="button primary full" type="submit">
                 Confirmar cobro y emitir factura

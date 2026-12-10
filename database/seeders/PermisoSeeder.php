@@ -49,7 +49,7 @@ class PermisoSeeder extends Seeder
             // Personas y vehículos
             // ['nombre' => 'Gestionar personas', 'slug' => 'gestionar_personas', 'modulo' => 'Personas'],
             // ['nombre' => 'Gestionar vehículos', 'slug' => 'gestionar_autos', 'modulo' => 'Vehículos'],
-            ['nombre' => 'Gestionar asignaciones permanentes', 'slug' => 'gestionar_asignaciones', 'modulo' => 'Asignaciones'],
+           // ['nombre' => 'Gestionar asignaciones permanentes', 'slug' => 'gestionar_asignaciones', 'modulo' => 'Asignaciones'],
 
             // Roles y permisos
             ['nombre' => 'Gestionar roles', 'slug' => 'gestionar_roles', 'modulo' => 'Roles y permisos'],

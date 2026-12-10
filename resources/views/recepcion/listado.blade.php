@@ -120,9 +120,9 @@
         aria-label="Buscar placa"
     >
 
-    <button class="text-button" data-action="history">
+    {{-- <button class="text-button" data-action="history">
         Ver historial
-    </button>
+    </button> --}}
 </div>
         </div>
 

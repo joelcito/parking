@@ -62,33 +62,36 @@
         </article>
 
     </div>
-@endsection
-@section('modals')
-    @include('tarifario.components.modal-rate')
-@endsection
+    @endsection
+    @section('modals')
+        @include('tarifario.components.modal-rate')
+    @endsection
 
-@push('scripts')
-<script>
-    let tipoTarifarioActual = '';
+    @push('scripts')
+    <script>
 
-    function abrirTarifario(tipo) {
-        tipoTarifarioActual = tipo;
+        const URL_TARIFARIO_UPDATE = @json(route('tarifario.update', ['tarifario' => '__ID__']));
+    const URL_TARIFARIO_STORE = @json(route('tarifario.store'));
+        let tipoTarifarioActual = '';
 
-        const contenido = window.Parqueo.openModal('rate');
-        if (!contenido) return;
+        function abrirTarifario(tipo) {
+            tipoTarifarioActual = tipo;
 
-        contenido.find('#rate-type').val(tipo);
-        contenido.find('#rate-list-section').prop('hidden', false);
-        contenido.find('#rate-form-section').prop('hidden', true);
+            const contenido = window.Parqueo.openModal('rate');
+            if (!contenido) return;
 
-        cargarTarifas();
-    }
+            contenido.find('#rate-type').val(tipo);
+            contenido.find('#rate-list-section').prop('hidden', false);
+            contenido.find('#rate-form-section').prop('hidden', true);
 
-    function cargarTarifas() {
+            cargarTarifas();
+        }
+
+        function cargarTarifas() {
         const contenido = $('#modal-content');
 
         window.Parqueo.request({
-            url: '/parqueo/tarifario/datos',
+            url: @json(route('tarifario.index')),
             method: 'GET'
         }).done(response => {
             const tarifas = (response.tarifas || [])
@@ -108,8 +111,7 @@
                         <td>Bs ${Number(tarifa.precio).toFixed(2)}</td>
                         <td>${tarifa.estado ? 'Activo' : 'Inactivo'}</td>
                         <td>
-                            <button type="button"
-                                class="button rate-edit">
+                            <button type="button" class="button rate-edit">
                                 Editar
                             </button>
                         </td>
@@ -197,12 +199,12 @@
         const edicion = id !== '0';
 
         window.Parqueo.request({
-            url: edicion
-                ? `/parqueo/tarifario/${id}`
-                : '/parqueo/tarifario',
-            method: edicion ? 'PUT' : 'POST',
-            data: datos
-        }).done(response => {
+    url: edicion
+        ? URL_TARIFARIO_UPDATE.replace('__ID__', encodeURIComponent(id))
+        : URL_TARIFARIO_STORE,
+    method: edicion ? 'PUT' : 'POST',
+    data: datos
+}).done(response => {
             window.Parqueo.notify(
                 response.message || 'Tarifa guardada correctamente.',
                 'success'

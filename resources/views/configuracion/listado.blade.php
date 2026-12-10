@@ -12,6 +12,14 @@
         </div>
 
         <form id="config-form" class="card-body" data-url-datos="{{ route('configuracion.show') }}" data-url-guardar="{{ route('configuracion.update') }}">
+            <h3>Homologación del servicio de parqueo</h3>
+            <div class="form-row configuracion-datos-generales">
+                <div><label for="actividad_economica_siat">Actividad económica SIAT</label><select id="actividad_economica_siat" name="actividad_economica_siat" class="js-select2"><option value="">Cargando actividades…</option></select></div>
+                <div><label for="producto_siat">Servicio SIAT</label><select id="producto_siat" name="producto_siat" class="js-select2"><option value="">Seleccione una actividad</option></select></div>
+                <div><label for="unidad_medida_siat">Unidad de medida SIAT</label><select id="unidad_medida_siat" name="unidad_medida_siat" class="js-select2"><option value="">Cargando unidades…</option></select></div>
+            </div>
+            <p class="notice">Cada factura incluirá una leyenda elegida aleatoriamente de las ocho leyendas de servicios de la Ley N° 453.</p>
+
             @csrf
 
             <div class="form-row configuracion-datos-generales">

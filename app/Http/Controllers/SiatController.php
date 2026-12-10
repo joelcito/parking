@@ -10,56 +10,81 @@ use App\Models\Sucursal;
 use App\Models\UrlApiServicioSiat;
 use Carbon\Carbon;
 use Exception;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use SoapFault;
 
 class SiatController extends Controller
 {
-    protected $header ;
+    /** @param array<string, int|string> $solicitud
+     * @return array<string, mixed>
+     */
+    public function sincronizarCatalogoPuntoVenta(string $operacion, string $header, string $url, array $solicitud): array
+    {
+        abort_unless(in_array($operacion, ['sincronizarActividades', 'sincronizarListaProductosServicios'], true), 404);
+        $contexto = stream_context_create(['http' => ['header' => $header, 'timeout' => 20]]);
+        $cliente = new \SoapClient($url, ['stream_context' => $contexto, 'connection_timeout' => 15, 'cache_wsdl' => WSDL_CACHE_NONE]);
+        $respuesta = $cliente->__soapCall($operacion, [['SolicitudSincronizacion' => $solicitud]]);
+
+        return json_decode(json_encode($respuesta, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    protected $header;
+
     protected $timeout = 1;
-    protected $codigoAmbiente ;
-    protected $codigoModalidad ;
-    protected $codigoPuntoVenta ;
-    protected $codigoSistema ;
-    protected $codigoSucursal ;
-    protected $nit ;
-    protected $codigoDocumentoSector ;
-    protected $url1 ;
-    protected $url2 ;
-    protected $url3 ;
-    protected $url4 ;
+
+    protected $codigoAmbiente;
+
+    protected $codigoModalidad;
+
+    protected $codigoPuntoVenta;
+
+    protected $codigoSistema;
+
+    protected $codigoSucursal;
+
+    protected $nit;
+
+    protected $codigoDocumentoSector;
+
+    protected $url1;
+
+    protected $url2;
+
+    protected $url3;
+
+    protected $url4;
 
     // ********************* GENERACION DE DATOS *********************
-    public function cuis($header,$url1,$codigoAmbiente,$codigoModalidad,$codigoPuntoVenta,$codigoSistema,$codigoSucursal,$nit){
+    public function cuis($header, $url1, $codigoAmbiente, $codigoModalidad, $codigoPuntoVenta, $codigoSistema, $codigoSucursal, $nit)
+    {
 
-        $wsdl               = $url1;
+        $wsdl = $url1;
 
-        $parametros         =  array(
-            'SolicitudCuis' => array(
-                'codigoAmbiente'    => $codigoAmbiente,
-                'codigoModalidad'   => $codigoModalidad,
-                'codigoPuntoVenta'  => $codigoPuntoVenta,
-                'codigoSistema'     => $codigoSistema,
-                'codigoSucursal'    => $codigoSucursal,
-                'nit'               => $nit
-            )
-        );
+        $parametros = [
+            'SolicitudCuis' => [
+                'codigoAmbiente' => $codigoAmbiente,
+                'codigoModalidad' => $codigoModalidad,
+                'codigoPuntoVenta' => $codigoPuntoVenta,
+                'codigoSistema' => $codigoSistema,
+                'codigoSucursal' => $codigoSucursal,
+                'nit' => $nit,
+            ],
+        ];
 
-        $aoptions = array(
-            'http' => array(
-                'header'  => $header,
-                'timeout' => $this->timeout
-            ),
-        );
+        $aoptions = [
+            'http' => [
+                'header' => $header,
+                'timeout' => $this->timeout,
+            ],
+        ];
 
         $context = stream_context_create($aoptions);
 
         try {
-            $client = new \SoapClient($wsdl,[
+            $client = new \SoapClient($wsdl, [
                 'stream_context' => $context,
-                'cache_wsdl'     => WSDL_CACHE_NONE,
-                'compression'    => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE
+                'cache_wsdl' => WSDL_CACHE_NONE,
+                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE,
             ]);
 
             $resultado = $client->cuis($parametros);
@@ -67,12 +92,13 @@ class SiatController extends Controller
             $data['estado'] = 'success';
             $data['resultado'] = $resultado;
         } catch (SoapFault $fault) {
-            $resultado         = false;
-            $data['estado']    = 'error';
+            $resultado = false;
+            $data['estado'] = 'error';
             $data['resultado'] = $resultado;
-            $data['msg']       = $fault;
+            $data['msg'] = $fault;
 
         }
+
         return json_encode($data, JSON_UNESCAPED_UNICODE);
     }
 
@@ -119,7 +145,8 @@ class SiatController extends Controller
     }
 
     // ********************* SINCRONIZACION DE CATALOGOS *********************
-    public function sincronizarParametricaTipoDocumentoSector($header, $url2, $codigoAmbiente, $codigoPuntoVenta ,$codigoSistema ,$codigoSucursal ,$scuis ,$nit ){
+    public function sincronizarParametricaTipoDocumentoSector($header, $url2, $codigoAmbiente, $codigoPuntoVenta, $codigoSistema, $codigoSucursal, $scuis, $nit)
+    {
         // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!
         // $this->verificarConeccion();
         // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!
@@ -131,39 +158,39 @@ class SiatController extends Controller
         // $cuis                   = session('scuis');
         // $nit                    = $this->nit;
 
-        $wsdl                   = $url2;
-        $codigoAmbiente         = $codigoAmbiente;
-        $codigoPuntoVenta       = $codigoPuntoVenta;
-        $codigoSistema          = $codigoSistema;
-        $codigoSucursal         = $codigoSucursal;
-        $cuis                   = $scuis;
-        $nit                    = $nit;
+        $wsdl = $url2;
+        $codigoAmbiente = $codigoAmbiente;
+        $codigoPuntoVenta = $codigoPuntoVenta;
+        $codigoSistema = $codigoSistema;
+        $codigoSucursal = $codigoSucursal;
+        $cuis = $scuis;
+        $nit = $nit;
 
-        $parametros         =  array(
-            'SolicitudSincronizacion' => array(
-                'codigoAmbiente'    => $codigoAmbiente,
-                'codigoPuntoVenta'  => $codigoPuntoVenta,
-                'codigoSistema'     => $codigoSistema,
-                'codigoSucursal'    => $codigoSucursal,
-                'cuis'              => $cuis,
-                'nit'               => $nit
-            )
-        );
+        $parametros = [
+            'SolicitudSincronizacion' => [
+                'codigoAmbiente' => $codigoAmbiente,
+                'codigoPuntoVenta' => $codigoPuntoVenta,
+                'codigoSistema' => $codigoSistema,
+                'codigoSucursal' => $codigoSucursal,
+                'cuis' => $cuis,
+                'nit' => $nit,
+            ],
+        ];
 
-        $aoptions = array(
-            'http' => array(
+        $aoptions = [
+            'http' => [
                 'header' => $header,
-                'timeout' => $this->timeout
-            ),
-        );
+                'timeout' => $this->timeout,
+            ],
+        ];
 
         $context = stream_context_create($aoptions);
 
         try {
-            $client = new \SoapClient($wsdl,[
+            $client = new \SoapClient($wsdl, [
                 'stream_context' => $context,
                 'cache_wsdl' => WSDL_CACHE_NONE,
-                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE
+                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE,
             ]);
 
             $resultado = $client->sincronizarParametricaTipoDocumentoSector($parametros);
@@ -171,15 +198,17 @@ class SiatController extends Controller
             $data['estado'] = 'success';
             $data['resultado'] = $resultado;
         } catch (SoapFault $fault) {
-            $resultado         = false;
-            $data['estado']    = 'error';
+            $resultado = false;
+            $data['estado'] = 'error';
             $data['resultado'] = $resultado;
-            $data['msg']       = $fault;
+            $data['msg'] = $fault;
         }
+
         return json_encode($data, JSON_UNESCAPED_UNICODE);
     }
 
-    public function sincronizarParametricaTipoPuntoVenta($header, $url2, $codigoAmbiente, $codigoPuntoVenta, $codigoSistema, $codigoSucursal, $scuis, $nit){
+    public function sincronizarParametricaTipoPuntoVenta($header, $url2, $codigoAmbiente, $codigoPuntoVenta, $codigoSistema, $codigoSucursal, $scuis, $nit)
+    {
         // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!
         // $this->verificarConeccion();
         // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!
@@ -191,39 +220,39 @@ class SiatController extends Controller
         // $cuis                   = session('scuis');
         // $nit                    = $this->nit;
 
-        $wsdl                   = $url2;
-        $codigoAmbiente         = $codigoAmbiente;
-        $codigoPuntoVenta       = $codigoPuntoVenta;
-        $codigoSistema          = $codigoSistema;
-        $codigoSucursal         = $codigoSucursal;
-        $cuis                   = $scuis;
-        $nit                    = $nit;
+        $wsdl = $url2;
+        $codigoAmbiente = $codigoAmbiente;
+        $codigoPuntoVenta = $codigoPuntoVenta;
+        $codigoSistema = $codigoSistema;
+        $codigoSucursal = $codigoSucursal;
+        $cuis = $scuis;
+        $nit = $nit;
 
-        $parametros         =  array(
-            'SolicitudSincronizacion' => array(
-                'codigoAmbiente'    => $codigoAmbiente,
-                'codigoPuntoVenta'  => $codigoPuntoVenta,
-                'codigoSistema'     => $codigoSistema,
-                'codigoSucursal'    => $codigoSucursal,
-                'cuis'              => $cuis,
-                'nit'               => $nit
-            )
-        );
+        $parametros = [
+            'SolicitudSincronizacion' => [
+                'codigoAmbiente' => $codigoAmbiente,
+                'codigoPuntoVenta' => $codigoPuntoVenta,
+                'codigoSistema' => $codigoSistema,
+                'codigoSucursal' => $codigoSucursal,
+                'cuis' => $cuis,
+                'nit' => $nit,
+            ],
+        ];
 
-        $aoptions = array(
-            'http' => array(
+        $aoptions = [
+            'http' => [
                 'header' => $header,
-                'timeout' => $this->timeout
-            ),
-        );
+                'timeout' => $this->timeout,
+            ],
+        ];
 
         $context = stream_context_create($aoptions);
 
         try {
-            $client = new \SoapClient($wsdl,[
+            $client = new \SoapClient($wsdl, [
                 'stream_context' => $context,
                 'cache_wsdl' => WSDL_CACHE_NONE,
-                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE
+                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE,
             ]);
 
             $resultado = $client->sincronizarParametricaTipoPuntoVenta($parametros);
@@ -235,6 +264,7 @@ class SiatController extends Controller
             $data['estado'] = 'error';
             $data['resultado'] = $resultado;
         }
+
         return json_encode($data, JSON_UNESCAPED_UNICODE);
     }
 
@@ -356,43 +386,44 @@ class SiatController extends Controller
         return json_encode($data, JSON_UNESCAPED_UNICODE);
     }
     */
-    public function sincronizarParametricaUnidadMedida( $header, $url2, $codigoAmbiente, $codigoPuntoVenta, $codigoSistema, $codigoSucursal, $scuis, $nit){
+    public function sincronizarParametricaUnidadMedida($header, $url2, $codigoAmbiente, $codigoPuntoVenta, $codigoSistema, $codigoSucursal, $scuis, $nit)
+    {
         // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!
         // $this->verificarConeccion();
         // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!
-        $wsdl                   = $url2;
-        $codigoAmbiente         = $codigoAmbiente;
-        $codigoPuntoVenta       = $codigoPuntoVenta;
-        $codigoSistema          = $codigoSistema;
-        $codigoSucursal         = $codigoSucursal;
-        $cuis                   = $scuis;
-        $nit                    = $nit;
+        $wsdl = $url2;
+        $codigoAmbiente = $codigoAmbiente;
+        $codigoPuntoVenta = $codigoPuntoVenta;
+        $codigoSistema = $codigoSistema;
+        $codigoSucursal = $codigoSucursal;
+        $cuis = $scuis;
+        $nit = $nit;
 
-        $parametros         =  array(
-            'SolicitudSincronizacion' => array(
-                'codigoAmbiente'    => $codigoAmbiente,
-                'codigoPuntoVenta'  => $codigoPuntoVenta,
-                'codigoSistema'     => $codigoSistema,
-                'codigoSucursal'    => $codigoSucursal,
-                'cuis'              => $cuis,
-                'nit'               => $nit
-            )
-        );
+        $parametros = [
+            'SolicitudSincronizacion' => [
+                'codigoAmbiente' => $codigoAmbiente,
+                'codigoPuntoVenta' => $codigoPuntoVenta,
+                'codigoSistema' => $codigoSistema,
+                'codigoSucursal' => $codigoSucursal,
+                'cuis' => $cuis,
+                'nit' => $nit,
+            ],
+        ];
 
-        $aoptions = array(
-            'http' => array(
+        $aoptions = [
+            'http' => [
                 'header' => $header,
-                'timeout' => $this->timeout
-            ),
-        );
+                'timeout' => $this->timeout,
+            ],
+        ];
 
         $context = stream_context_create($aoptions);
 
         try {
-            $client = new \SoapClient($wsdl,[
+            $client = new \SoapClient($wsdl, [
                 'stream_context' => $context,
                 'cache_wsdl' => WSDL_CACHE_NONE,
-                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE
+                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE,
             ]);
 
             $resultado = $client->sincronizarParametricaUnidadMedida($parametros);
@@ -404,46 +435,48 @@ class SiatController extends Controller
             $data['estado'] = 'error';
             $data['resultado'] = $resultado;
         }
+
         return json_encode($data, JSON_UNESCAPED_UNICODE);
     }
 
-    public function sincronizarParametricaTipoDocumentoIdentidad($header,$url2,$codigoAmbiente,$codigoPuntoVenta,$codigoSistema,$codigoSucursal,$scuis,$nit){
+    public function sincronizarParametricaTipoDocumentoIdentidad($header, $url2, $codigoAmbiente, $codigoPuntoVenta, $codigoSistema, $codigoSucursal, $scuis, $nit)
+    {
         // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!
         // $this->verificarConeccion();
         // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!
-        $wsdl                   = $url2;
-        $codigoAmbiente         = $codigoAmbiente;
-        $codigoPuntoVenta       = $codigoPuntoVenta;
-        $codigoSistema          = $codigoSistema;
-        $codigoSucursal         = $codigoSucursal;
-        $cuis                   = $scuis;
-        $nit                    = $nit;
+        $wsdl = $url2;
+        $codigoAmbiente = $codigoAmbiente;
+        $codigoPuntoVenta = $codigoPuntoVenta;
+        $codigoSistema = $codigoSistema;
+        $codigoSucursal = $codigoSucursal;
+        $cuis = $scuis;
+        $nit = $nit;
 
-        $parametros         =  array(
-            'SolicitudSincronizacion' => array(
-                'codigoAmbiente'    => $codigoAmbiente,
-                'codigoPuntoVenta'  => $codigoPuntoVenta,
-                'codigoSistema'     => $codigoSistema,
-                'codigoSucursal'    => $codigoSucursal,
-                'cuis'              => $cuis,
-                'nit'               => $nit
-            )
-        );
+        $parametros = [
+            'SolicitudSincronizacion' => [
+                'codigoAmbiente' => $codigoAmbiente,
+                'codigoPuntoVenta' => $codigoPuntoVenta,
+                'codigoSistema' => $codigoSistema,
+                'codigoSucursal' => $codigoSucursal,
+                'cuis' => $cuis,
+                'nit' => $nit,
+            ],
+        ];
 
-        $aoptions = array(
-            'http' => array(
+        $aoptions = [
+            'http' => [
                 'header' => $header,
-                'timeout' => $this->timeout
-            ),
-        );
+                'timeout' => $this->timeout,
+            ],
+        ];
 
         $context = stream_context_create($aoptions);
 
         try {
-            $client = new \SoapClient($wsdl,[
+            $client = new \SoapClient($wsdl, [
                 'stream_context' => $context,
                 'cache_wsdl' => WSDL_CACHE_NONE,
-                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE
+                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE,
             ]);
 
             $resultado = $client->sincronizarParametricaTipoDocumentoIdentidad($parametros);
@@ -455,46 +488,48 @@ class SiatController extends Controller
             $data['estado'] = 'error';
             $data['resultado'] = $resultado;
         }
+
         return json_encode($data, JSON_UNESCAPED_UNICODE);
     }
 
-    public function sincronizarParametricaTipoMetodoPago($header,$url2,$codigoAmbiente,$codigoPuntoVenta,$codigoSistema,$codigoSucursal,$scuis,$nit){
+    public function sincronizarParametricaTipoMetodoPago($header, $url2, $codigoAmbiente, $codigoPuntoVenta, $codigoSistema, $codigoSucursal, $scuis, $nit)
+    {
         // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!
         // $this->verificarConeccion();
         // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!
-        $wsdl                   = $url2;
-        $codigoAmbiente         = $codigoAmbiente;
-        $codigoPuntoVenta       = $codigoPuntoVenta;
-        $codigoSistema          = $codigoSistema;
-        $codigoSucursal         = $codigoSucursal;
-        $cuis                   = $scuis;
-        $nit                    = $nit;
+        $wsdl = $url2;
+        $codigoAmbiente = $codigoAmbiente;
+        $codigoPuntoVenta = $codigoPuntoVenta;
+        $codigoSistema = $codigoSistema;
+        $codigoSucursal = $codigoSucursal;
+        $cuis = $scuis;
+        $nit = $nit;
 
-        $parametros         =  array(
-            'SolicitudSincronizacion' => array(
-                'codigoAmbiente'    => $codigoAmbiente,
-                'codigoPuntoVenta'  => $codigoPuntoVenta,
-                'codigoSistema'     => $codigoSistema,
-                'codigoSucursal'    => $codigoSucursal,
-                'cuis'              => $cuis,
-                'nit'               => $nit
-            )
-        );
+        $parametros = [
+            'SolicitudSincronizacion' => [
+                'codigoAmbiente' => $codigoAmbiente,
+                'codigoPuntoVenta' => $codigoPuntoVenta,
+                'codigoSistema' => $codigoSistema,
+                'codigoSucursal' => $codigoSucursal,
+                'cuis' => $cuis,
+                'nit' => $nit,
+            ],
+        ];
 
-        $aoptions = array(
-            'http' => array(
+        $aoptions = [
+            'http' => [
                 'header' => $header,
-                'timeout' => $this->timeout
-            ),
-        );
+                'timeout' => $this->timeout,
+            ],
+        ];
 
         $context = stream_context_create($aoptions);
 
         try {
-            $client = new \SoapClient($wsdl,[
+            $client = new \SoapClient($wsdl, [
                 'stream_context' => $context,
                 'cache_wsdl' => WSDL_CACHE_NONE,
-                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE
+                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE,
             ]);
 
             $resultado = $client->sincronizarParametricaTipoMetodoPago($parametros);
@@ -506,46 +541,48 @@ class SiatController extends Controller
             $data['estado'] = 'error';
             $data['resultado'] = $resultado;
         }
+
         return json_encode($data, JSON_UNESCAPED_UNICODE);
     }
 
-    public function sincronizarParametricaTipoMoneda($header,$url2,$codigoAmbiente,$codigoPuntoVenta,$codigoSistema,$codigoSucursal,$scuis,$nit){
+    public function sincronizarParametricaTipoMoneda($header, $url2, $codigoAmbiente, $codigoPuntoVenta, $codigoSistema, $codigoSucursal, $scuis, $nit)
+    {
         // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!
         // $this->verificarConeccion();
         // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!
-        $wsdl                   = $url2;
-        $codigoAmbiente         = $codigoAmbiente;
-        $codigoPuntoVenta       = $codigoPuntoVenta;
-        $codigoSistema          = $codigoSistema;
-        $codigoSucursal         = $codigoSucursal;
-        $cuis                   = $scuis;
-        $nit                    = $nit;
+        $wsdl = $url2;
+        $codigoAmbiente = $codigoAmbiente;
+        $codigoPuntoVenta = $codigoPuntoVenta;
+        $codigoSistema = $codigoSistema;
+        $codigoSucursal = $codigoSucursal;
+        $cuis = $scuis;
+        $nit = $nit;
 
-        $parametros         =  array(
-            'SolicitudSincronizacion' => array(
-                'codigoAmbiente'    => $codigoAmbiente,
-                'codigoPuntoVenta'  => $codigoPuntoVenta,
-                'codigoSistema'     => $codigoSistema,
-                'codigoSucursal'    => $codigoSucursal,
-                'cuis'              => $cuis,
-                'nit'               => $nit
-            )
-        );
+        $parametros = [
+            'SolicitudSincronizacion' => [
+                'codigoAmbiente' => $codigoAmbiente,
+                'codigoPuntoVenta' => $codigoPuntoVenta,
+                'codigoSistema' => $codigoSistema,
+                'codigoSucursal' => $codigoSucursal,
+                'cuis' => $cuis,
+                'nit' => $nit,
+            ],
+        ];
 
-        $aoptions = array(
-            'http' => array(
+        $aoptions = [
+            'http' => [
                 'header' => $header,
-                'timeout' => $this->timeout
-            ),
-        );
+                'timeout' => $this->timeout,
+            ],
+        ];
 
         $context = stream_context_create($aoptions);
 
         try {
-            $client = new \SoapClient($wsdl,[
+            $client = new \SoapClient($wsdl, [
                 'stream_context' => $context,
                 'cache_wsdl' => WSDL_CACHE_NONE,
-                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE
+                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE,
             ]);
 
             $resultado = $client->sincronizarParametricaTipoMoneda($parametros);
@@ -557,6 +594,7 @@ class SiatController extends Controller
             $data['estado'] = 'error';
             $data['resultado'] = $resultado;
         }
+
         return json_encode($data, JSON_UNESCAPED_UNICODE);
     }
 
@@ -569,43 +607,43 @@ class SiatController extends Controller
         $codigoSucursal,
         $scuis,
         $nit
-    ){
+    ) {
         // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!
         // $this->verificarConeccion();
         // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!
-        $wsdl                   = $url2;
-        $codigoAmbiente         = $codigoAmbiente;
-        $codigoPuntoVenta       = $codigoPuntoVenta;
-        $codigoSistema          = $codigoSistema;
-        $codigoSucursal         = $codigoSucursal;
-        $cuis                   = $scuis;
-        $nit                    = $nit;
+        $wsdl = $url2;
+        $codigoAmbiente = $codigoAmbiente;
+        $codigoPuntoVenta = $codigoPuntoVenta;
+        $codigoSistema = $codigoSistema;
+        $codigoSucursal = $codigoSucursal;
+        $cuis = $scuis;
+        $nit = $nit;
 
-        $parametros         =  array(
-            'SolicitudSincronizacion' => array(
-                'codigoAmbiente'    => $codigoAmbiente,
-                'codigoPuntoVenta'  => $codigoPuntoVenta,
-                'codigoSistema'     => $codigoSistema,
-                'codigoSucursal'    => $codigoSucursal,
-                'cuis'              => $cuis,
-                'nit'               => $nit
-            )
-        );
+        $parametros = [
+            'SolicitudSincronizacion' => [
+                'codigoAmbiente' => $codigoAmbiente,
+                'codigoPuntoVenta' => $codigoPuntoVenta,
+                'codigoSistema' => $codigoSistema,
+                'codigoSucursal' => $codigoSucursal,
+                'cuis' => $cuis,
+                'nit' => $nit,
+            ],
+        ];
 
-        $aoptions = array(
-            'http' => array(
+        $aoptions = [
+            'http' => [
                 'header' => $header,
-                'timeout' => $this->timeout
-            ),
-        );
+                'timeout' => $this->timeout,
+            ],
+        ];
 
         $context = stream_context_create($aoptions);
 
         try {
-            $client = new \SoapClient($wsdl,[
+            $client = new \SoapClient($wsdl, [
                 'stream_context' => $context,
                 'cache_wsdl' => WSDL_CACHE_NONE,
-                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE
+                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE,
             ]);
 
             $resultado = $client->sincronizarParametricaMotivoAnulacion($parametros);
@@ -617,6 +655,7 @@ class SiatController extends Controller
             $data['estado'] = 'error';
             $data['resultado'] = $resultado;
         }
+
         return json_encode($data, JSON_UNESCAPED_UNICODE);
     }
 
@@ -629,43 +668,43 @@ class SiatController extends Controller
         $codigoSucursal,
         $scuis,
         $nit
-    ){
+    ) {
         // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!
         // $this->verificarConeccion();
         // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!
-        $wsdl                   = $url2;
-        $codigoAmbiente         = $codigoAmbiente;
-        $codigoPuntoVenta       = $codigoPuntoVenta;
-        $codigoSistema          = $codigoSistema;
-        $codigoSucursal         = $codigoSucursal;
-        $cuis                   = $scuis;
-        $nit                    = $nit;
+        $wsdl = $url2;
+        $codigoAmbiente = $codigoAmbiente;
+        $codigoPuntoVenta = $codigoPuntoVenta;
+        $codigoSistema = $codigoSistema;
+        $codigoSucursal = $codigoSucursal;
+        $cuis = $scuis;
+        $nit = $nit;
 
-        $parametros         =  array(
-            'SolicitudSincronizacion' => array(
-                'codigoAmbiente'    => $codigoAmbiente,
-                'codigoPuntoVenta'  => $codigoPuntoVenta,
-                'codigoSistema'     => $codigoSistema,
-                'codigoSucursal'    => $codigoSucursal,
-                'cuis'              => $cuis,
-                'nit'               => $nit
-            )
-        );
+        $parametros = [
+            'SolicitudSincronizacion' => [
+                'codigoAmbiente' => $codigoAmbiente,
+                'codigoPuntoVenta' => $codigoPuntoVenta,
+                'codigoSistema' => $codigoSistema,
+                'codigoSucursal' => $codigoSucursal,
+                'cuis' => $cuis,
+                'nit' => $nit,
+            ],
+        ];
 
-        $aoptions = array(
-            'http' => array(
+        $aoptions = [
+            'http' => [
                 'header' => $header,
-                'timeout' => $this->timeout
-            ),
-        );
+                'timeout' => $this->timeout,
+            ],
+        ];
 
         $context = stream_context_create($aoptions);
 
         try {
-            $client = new \SoapClient($wsdl,[
+            $client = new \SoapClient($wsdl, [
                 'stream_context' => $context,
                 'cache_wsdl' => WSDL_CACHE_NONE,
-                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE
+                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE,
             ]);
 
             $resultado = $client->sincronizarParametricaEventosSignificativos($parametros);
@@ -677,6 +716,7 @@ class SiatController extends Controller
             $data['estado'] = 'error';
             $data['resultado'] = $resultado;
         }
+
         return json_encode($data, JSON_UNESCAPED_UNICODE);
     }
 
@@ -689,41 +729,41 @@ class SiatController extends Controller
         $codigoSucursal,
         $scuis,
         $nit
-    ){
+    ) {
         // $this->verificarConeccion();
-        $wsdl               = $url2;
-        $codigoAmbiente     = $codigoAmbiente;
-        $codigoPuntoVenta   = $codigoPuntoVenta;
-        $codigoSistema      = $codigoSistema;
-        $codigoSucursal     = $codigoSucursal;
-        $cuis               = $scuis;
-        $nit                = $nit;
+        $wsdl = $url2;
+        $codigoAmbiente = $codigoAmbiente;
+        $codigoPuntoVenta = $codigoPuntoVenta;
+        $codigoSistema = $codigoSistema;
+        $codigoSucursal = $codigoSucursal;
+        $cuis = $scuis;
+        $nit = $nit;
 
-        $parametros         =  array(
-            'SolicitudSincronizacion' => array(
-                'codigoAmbiente'    => $codigoAmbiente,
-                'codigoPuntoVenta'  => $codigoPuntoVenta,
-                'codigoSistema'     => $codigoSistema,
-                'codigoSucursal'    => $codigoSucursal,
-                'cuis'              => $cuis,
-                'nit'               => $nit
-            )
-        );
+        $parametros = [
+            'SolicitudSincronizacion' => [
+                'codigoAmbiente' => $codigoAmbiente,
+                'codigoPuntoVenta' => $codigoPuntoVenta,
+                'codigoSistema' => $codigoSistema,
+                'codigoSucursal' => $codigoSucursal,
+                'cuis' => $cuis,
+                'nit' => $nit,
+            ],
+        ];
 
-        $aoptions = array(
-            'http' => array(
+        $aoptions = [
+            'http' => [
                 'header' => $header,
-                'timeout' => $this->timeout
-            ),
-        );
+                'timeout' => $this->timeout,
+            ],
+        ];
 
         $context = stream_context_create($aoptions);
 
         try {
-            $client = new \SoapClient($wsdl,[
+            $client = new \SoapClient($wsdl, [
                 'stream_context' => $context,
                 'cache_wsdl' => WSDL_CACHE_NONE,
-                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE
+                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE,
             ]);
 
             $resultado = $client->sincronizarFechaHora($parametros);
@@ -750,41 +790,41 @@ class SiatController extends Controller
         $codigoSucursal,
         $scuis,
         $nit
-    ){
+    ) {
         // $this->verificarConeccion();
-        $wsdl               = $url2;
-        $codigoAmbiente     = $codigoAmbiente;
-        $codigoPuntoVenta   = $codigoPuntoVenta;
-        $codigoSistema      = $codigoSistema;
-        $codigoSucursal     = $codigoSucursal;
-        $cuis               = $scuis;
-        $nit                = $nit;
+        $wsdl = $url2;
+        $codigoAmbiente = $codigoAmbiente;
+        $codigoPuntoVenta = $codigoPuntoVenta;
+        $codigoSistema = $codigoSistema;
+        $codigoSucursal = $codigoSucursal;
+        $cuis = $scuis;
+        $nit = $nit;
 
-        $parametros         =  array(
-            'SolicitudSincronizacion' => array(
-                'codigoAmbiente'    => $codigoAmbiente,
-                'codigoPuntoVenta'  => $codigoPuntoVenta,
-                'codigoSistema'     => $codigoSistema,
-                'codigoSucursal'    => $codigoSucursal,
-                'cuis'              => $cuis,
-                'nit'               => $nit
-            )
-        );
+        $parametros = [
+            'SolicitudSincronizacion' => [
+                'codigoAmbiente' => $codigoAmbiente,
+                'codigoPuntoVenta' => $codigoPuntoVenta,
+                'codigoSistema' => $codigoSistema,
+                'codigoSucursal' => $codigoSucursal,
+                'cuis' => $cuis,
+                'nit' => $nit,
+            ],
+        ];
 
-        $aoptions = array(
-            'http' => array(
+        $aoptions = [
+            'http' => [
                 'header' => $header,
-                'timeout' => $this->timeout
-            ),
-        );
+                'timeout' => $this->timeout,
+            ],
+        ];
 
         $context = stream_context_create($aoptions);
 
         try {
-            $client = new \SoapClient($wsdl,[
+            $client = new \SoapClient($wsdl, [
                 'stream_context' => $context,
                 'cache_wsdl' => WSDL_CACHE_NONE,
-                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE
+                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE,
             ]);
 
             $resultado = $client->sincronizarListaActividadesDocumentoSector($parametros);
@@ -811,41 +851,41 @@ class SiatController extends Controller
         $codigoSucursal,
         $scuis,
         $nit
-    ){
+    ) {
         // $this->verificarConeccion();
-        $wsdl               = $url2;
-        $codigoAmbiente     = $codigoAmbiente;
-        $codigoPuntoVenta   = $codigoPuntoVenta;
-        $codigoSistema      = $codigoSistema;
-        $codigoSucursal     = $codigoSucursal;
-        $cuis               = $scuis;
-        $nit                = $nit;
+        $wsdl = $url2;
+        $codigoAmbiente = $codigoAmbiente;
+        $codigoPuntoVenta = $codigoPuntoVenta;
+        $codigoSistema = $codigoSistema;
+        $codigoSucursal = $codigoSucursal;
+        $cuis = $scuis;
+        $nit = $nit;
 
-        $parametros         =  array(
-            'SolicitudSincronizacion' => array(
-                'codigoAmbiente'    => $codigoAmbiente,
-                'codigoPuntoVenta'  => $codigoPuntoVenta,
-                'codigoSistema'     => $codigoSistema,
-                'codigoSucursal'    => $codigoSucursal,
-                'cuis'              => $cuis,
-                'nit'               => $nit
-            )
-        );
+        $parametros = [
+            'SolicitudSincronizacion' => [
+                'codigoAmbiente' => $codigoAmbiente,
+                'codigoPuntoVenta' => $codigoPuntoVenta,
+                'codigoSistema' => $codigoSistema,
+                'codigoSucursal' => $codigoSucursal,
+                'cuis' => $cuis,
+                'nit' => $nit,
+            ],
+        ];
 
-        $aoptions = array(
-            'http' => array(
+        $aoptions = [
+            'http' => [
                 'header' => $header,
-                'timeout' => $this->timeout
-            ),
-        );
+                'timeout' => $this->timeout,
+            ],
+        ];
 
         $context = stream_context_create($aoptions);
 
         try {
-            $client = new \SoapClient($wsdl,[
+            $client = new \SoapClient($wsdl, [
                 'stream_context' => $context,
                 'cache_wsdl' => WSDL_CACHE_NONE,
-                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE
+                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE,
             ]);
 
             $resultado = $client->sincronizarListaLeyendasFactura($parametros);
@@ -872,41 +912,41 @@ class SiatController extends Controller
         $codigoSucursal,
         $scuis,
         $nit
-    ){
+    ) {
         // $this->verificarConeccion();
-        $wsdl               = $url2;
-        $codigoAmbiente     = $codigoAmbiente;
-        $codigoPuntoVenta   = $codigoPuntoVenta;
-        $codigoSistema      = $codigoSistema;
-        $codigoSucursal     = $codigoSucursal;
-        $cuis               = $scuis;
-        $nit                = $nit;
+        $wsdl = $url2;
+        $codigoAmbiente = $codigoAmbiente;
+        $codigoPuntoVenta = $codigoPuntoVenta;
+        $codigoSistema = $codigoSistema;
+        $codigoSucursal = $codigoSucursal;
+        $cuis = $scuis;
+        $nit = $nit;
 
-        $parametros         =  array(
-            'SolicitudSincronizacion' => array(
-                'codigoAmbiente'    => $codigoAmbiente,
-                'codigoPuntoVenta'  => $codigoPuntoVenta,
-                'codigoSistema'     => $codigoSistema,
-                'codigoSucursal'    => $codigoSucursal,
-                'cuis'              => $cuis,
-                'nit'               => $nit
-            )
-        );
+        $parametros = [
+            'SolicitudSincronizacion' => [
+                'codigoAmbiente' => $codigoAmbiente,
+                'codigoPuntoVenta' => $codigoPuntoVenta,
+                'codigoSistema' => $codigoSistema,
+                'codigoSucursal' => $codigoSucursal,
+                'cuis' => $cuis,
+                'nit' => $nit,
+            ],
+        ];
 
-        $aoptions = array(
-            'http' => array(
+        $aoptions = [
+            'http' => [
                 'header' => $header,
-                'timeout' => $this->timeout
-            ),
-        );
+                'timeout' => $this->timeout,
+            ],
+        ];
 
         $context = stream_context_create($aoptions);
 
         try {
-            $client = new \SoapClient($wsdl,[
+            $client = new \SoapClient($wsdl, [
                 'stream_context' => $context,
                 'cache_wsdl' => WSDL_CACHE_NONE,
-                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE
+                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE,
             ]);
 
             $resultado = $client->sincronizarListaMensajesServicios($parametros);
@@ -933,42 +973,41 @@ class SiatController extends Controller
         $codigoSucursal,
         $scuis,
         $nit
-    ){
+    ) {
         // $this->verificarConeccion();
-        $wsdl                   = $url2;
-        $codigoAmbiente         = $codigoAmbiente;
-        $codigoPuntoVenta       = $codigoPuntoVenta;
-        $codigoSistema          = $codigoSistema;
-        $codigoSucursal         = $codigoSucursal;
-        $cuis                   = $scuis;
-        $nit                    = $nit;
+        $wsdl = $url2;
+        $codigoAmbiente = $codigoAmbiente;
+        $codigoPuntoVenta = $codigoPuntoVenta;
+        $codigoSistema = $codigoSistema;
+        $codigoSucursal = $codigoSucursal;
+        $cuis = $scuis;
+        $nit = $nit;
 
+        $parametros = [
+            'SolicitudSincronizacion' => [
+                'codigoAmbiente' => $codigoAmbiente,
+                'codigoPuntoVenta' => $codigoPuntoVenta,
+                'codigoSistema' => $codigoSistema,
+                'codigoSucursal' => $codigoSucursal,
+                'cuis' => $cuis,
+                'nit' => $nit,
+            ],
+        ];
 
-        $parametros         =  array(
-            'SolicitudSincronizacion' => array(
-                'codigoAmbiente'    => $codigoAmbiente,
-                'codigoPuntoVenta'  => $codigoPuntoVenta,
-                'codigoSistema'     => $codigoSistema,
-                'codigoSucursal'    => $codigoSucursal,
-                'cuis'              => $cuis,
-                'nit'               => $nit
-            )
-        );
-
-        $aoptions = array(
-            'http' => array(
+        $aoptions = [
+            'http' => [
                 'header' => $header,
-                'timeout' => $this->timeout
-            ),
-        );
+                'timeout' => $this->timeout,
+            ],
+        ];
 
         $context = stream_context_create($aoptions);
 
         try {
-            $client = new \SoapClient($wsdl,[
+            $client = new \SoapClient($wsdl, [
                 'stream_context' => $context,
                 'cache_wsdl' => WSDL_CACHE_NONE,
-                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE
+                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE,
             ]);
 
             $resultado = $client->sincronizarParametricaPaisOrigen($parametros);
@@ -980,6 +1019,7 @@ class SiatController extends Controller
             $data['estado'] = 'error';
             $data['resultado'] = $resultado;
         }
+
         return json_encode($data, JSON_UNESCAPED_UNICODE);
     }
 
@@ -992,41 +1032,41 @@ class SiatController extends Controller
         $codigoSucursal,
         $scuis,
         $nit
-    ){
+    ) {
         // $this->verificarConeccion();
-        $wsdl                   = $url2;
-        $codigoAmbiente         = $codigoAmbiente;
-        $codigoPuntoVenta       = $codigoPuntoVenta;
-        $codigoSistema          = $codigoSistema;
-        $codigoSucursal         = $codigoSucursal;
-        $cuis                   = $scuis;
-        $nit                    = $nit;
+        $wsdl = $url2;
+        $codigoAmbiente = $codigoAmbiente;
+        $codigoPuntoVenta = $codigoPuntoVenta;
+        $codigoSistema = $codigoSistema;
+        $codigoSucursal = $codigoSucursal;
+        $cuis = $scuis;
+        $nit = $nit;
 
-        $parametros         =  array(
-            'SolicitudSincronizacion' => array(
-                'codigoAmbiente'    => $codigoAmbiente,
-                'codigoPuntoVenta'  => $codigoPuntoVenta,
-                'codigoSistema'     => $codigoSistema,
-                'codigoSucursal'    => $codigoSucursal,
-                'cuis'              => $cuis,
-                'nit'               => $nit
-            )
-        );
+        $parametros = [
+            'SolicitudSincronizacion' => [
+                'codigoAmbiente' => $codigoAmbiente,
+                'codigoPuntoVenta' => $codigoPuntoVenta,
+                'codigoSistema' => $codigoSistema,
+                'codigoSucursal' => $codigoSucursal,
+                'cuis' => $cuis,
+                'nit' => $nit,
+            ],
+        ];
 
-        $aoptions = array(
-            'http' => array(
+        $aoptions = [
+            'http' => [
                 'header' => $header,
-                'timeout' => $this->timeout
-            ),
-        );
+                'timeout' => $this->timeout,
+            ],
+        ];
 
         $context = stream_context_create($aoptions);
 
         try {
-            $client = new \SoapClient($wsdl,[
+            $client = new \SoapClient($wsdl, [
                 'stream_context' => $context,
                 'cache_wsdl' => WSDL_CACHE_NONE,
-                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE
+                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE,
             ]);
 
             $resultado = $client->sincronizarParametricaTipoEmision($parametros);
@@ -1038,6 +1078,7 @@ class SiatController extends Controller
             $data['estado'] = 'error';
             $data['resultado'] = $resultado;
         }
+
         return json_encode($data, JSON_UNESCAPED_UNICODE);
     }
 
@@ -1050,41 +1091,41 @@ class SiatController extends Controller
         $codigoSucursal,
         $scuis,
         $nit
-    ){
+    ) {
         // $this->verificarConeccion();
-        $wsdl                   = $url2;
-        $codigoAmbiente         = $codigoAmbiente;
-        $codigoPuntoVenta       = $codigoPuntoVenta;
-        $codigoSistema          = $codigoSistema;
-        $codigoSucursal         = $codigoSucursal;
-        $cuis                   = $scuis;
-        $nit                    = $nit;
+        $wsdl = $url2;
+        $codigoAmbiente = $codigoAmbiente;
+        $codigoPuntoVenta = $codigoPuntoVenta;
+        $codigoSistema = $codigoSistema;
+        $codigoSucursal = $codigoSucursal;
+        $cuis = $scuis;
+        $nit = $nit;
 
-        $parametros         =  array(
-            'SolicitudSincronizacion' => array(
-                'codigoAmbiente'    => $codigoAmbiente,
-                'codigoPuntoVenta'  => $codigoPuntoVenta,
-                'codigoSistema'     => $codigoSistema,
-                'codigoSucursal'    => $codigoSucursal,
-                'cuis'              => $cuis,
-                'nit'               => $nit
-            )
-        );
+        $parametros = [
+            'SolicitudSincronizacion' => [
+                'codigoAmbiente' => $codigoAmbiente,
+                'codigoPuntoVenta' => $codigoPuntoVenta,
+                'codigoSistema' => $codigoSistema,
+                'codigoSucursal' => $codigoSucursal,
+                'cuis' => $cuis,
+                'nit' => $nit,
+            ],
+        ];
 
-        $aoptions = array(
-            'http' => array(
+        $aoptions = [
+            'http' => [
                 'header' => $header,
-                'timeout' => $this->timeout
-            ),
-        );
+                'timeout' => $this->timeout,
+            ],
+        ];
 
         $context = stream_context_create($aoptions);
 
         try {
-            $client = new \SoapClient($wsdl,[
+            $client = new \SoapClient($wsdl, [
                 'stream_context' => $context,
                 'cache_wsdl' => WSDL_CACHE_NONE,
-                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE
+                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE,
             ]);
 
             $resultado = $client->sincronizarParametricaTipoHabitacion($parametros);
@@ -1096,6 +1137,7 @@ class SiatController extends Controller
             $data['estado'] = 'error';
             $data['resultado'] = $resultado;
         }
+
         return json_encode($data, JSON_UNESCAPED_UNICODE);
     }
 
@@ -1108,41 +1150,41 @@ class SiatController extends Controller
         $codigoSucursal,
         $scuis,
         $nit
-    ){
+    ) {
         // $this->verificarConeccion();
-        $wsdl                   = $url2;
-        $codigoAmbiente         = $codigoAmbiente;
-        $codigoPuntoVenta       = $codigoPuntoVenta;
-        $codigoSistema          = $codigoSistema;
-        $codigoSucursal         = $codigoSucursal;
-        $cuis                   = $scuis;
-        $nit                    = $nit;
+        $wsdl = $url2;
+        $codigoAmbiente = $codigoAmbiente;
+        $codigoPuntoVenta = $codigoPuntoVenta;
+        $codigoSistema = $codigoSistema;
+        $codigoSucursal = $codigoSucursal;
+        $cuis = $scuis;
+        $nit = $nit;
 
-        $parametros         =  array(
-            'SolicitudSincronizacion' => array(
-                'codigoAmbiente'    => $codigoAmbiente,
-                'codigoPuntoVenta'  => $codigoPuntoVenta,
-                'codigoSistema'     => $codigoSistema,
-                'codigoSucursal'    => $codigoSucursal,
-                'cuis'              => $cuis,
-                'nit'               => $nit
-            )
-        );
+        $parametros = [
+            'SolicitudSincronizacion' => [
+                'codigoAmbiente' => $codigoAmbiente,
+                'codigoPuntoVenta' => $codigoPuntoVenta,
+                'codigoSistema' => $codigoSistema,
+                'codigoSucursal' => $codigoSucursal,
+                'cuis' => $cuis,
+                'nit' => $nit,
+            ],
+        ];
 
-        $aoptions = array(
-            'http' => array(
+        $aoptions = [
+            'http' => [
                 'header' => $header,
-                'timeout' => $this->timeout
-            ),
-        );
+                'timeout' => $this->timeout,
+            ],
+        ];
 
         $context = stream_context_create($aoptions);
 
         try {
-            $client = new \SoapClient($wsdl,[
+            $client = new \SoapClient($wsdl, [
                 'stream_context' => $context,
                 'cache_wsdl' => WSDL_CACHE_NONE,
-                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE
+                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE,
             ]);
 
             $resultado = $client->sincronizarParametricaTiposFactura($parametros);
@@ -1154,6 +1196,7 @@ class SiatController extends Controller
             $data['estado'] = 'error';
             $data['resultado'] = $resultado;
         }
+
         return json_encode($data, JSON_UNESCAPED_UNICODE);
     }
 
@@ -1174,58 +1217,58 @@ class SiatController extends Controller
         $tipoFacturaDocumento,
 
         $codMot, $cuf1
-        ){
+    ) {
         // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!
         // $this->verificarConeccion();
         // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!
 
-        $wsdl                   = $url3;
-        $codigoAmbiente         = $codigoAmbiente;
-        $codigoDocumentoSector  = $codigoDocumentoSector; //NUEVO SECTOR EDUCATIIVO
-        $codigoEmision          = 1; //NUEVO LINENA
-        $codigoModalidad        = $codigoModalidad;
-        $codigoPuntoVenta       = $codigoPuntoVenta;
-        $codigoSistema          = $codigoSistema;
-        $codigoSucursal         = $codigoSucursal;
-        $cufd                   = $scufd; //NUEVO
-        $cuis                   = $scuis;
-        $nit                    = $nit;
+        $wsdl = $url3;
+        $codigoAmbiente = $codigoAmbiente;
+        $codigoDocumentoSector = $codigoDocumentoSector; // NUEVO SECTOR EDUCATIIVO
+        $codigoEmision = 1; // NUEVO LINENA
+        $codigoModalidad = $codigoModalidad;
+        $codigoPuntoVenta = $codigoPuntoVenta;
+        $codigoSistema = $codigoSistema;
+        $codigoSucursal = $codigoSucursal;
+        $cufd = $scufd; // NUEVO
+        $cuis = $scuis;
+        $nit = $nit;
         // $tipoFacturaDocumento   = 1; //NUEVO FACTURA CON DERECHO A CREDITO FISCAL
-        $codigoMotivo           = $codMot;
-        $cuf                    = $cuf1;
+        $codigoMotivo = $codMot;
+        $cuf = $cuf1;
 
-        $parametros         =  array(
-            'SolicitudServicioAnulacionFactura' => array(
-                'codigoAmbiente'            => $codigoAmbiente,
-                'codigoDocumentoSector'     => $codigoDocumentoSector,
-                'codigoEmision'             => $codigoEmision,
-                'codigoModalidad'           => $codigoModalidad,
-                'codigoPuntoVenta'          => $codigoPuntoVenta,
-                'codigoSistema'             => $codigoSistema,
-                'codigoSucursal'            => $codigoSucursal,
-                'cufd'                      => $cufd,
-                'cuis'                      => $cuis,
-                'nit'                       => $nit,
-                'tipoFacturaDocumento'      => $tipoFacturaDocumento,
-                'codigoMotivo'              => $codigoMotivo,
-                'cuf'                       => $cuf,
-            )
-        );
+        $parametros = [
+            'SolicitudServicioAnulacionFactura' => [
+                'codigoAmbiente' => $codigoAmbiente,
+                'codigoDocumentoSector' => $codigoDocumentoSector,
+                'codigoEmision' => $codigoEmision,
+                'codigoModalidad' => $codigoModalidad,
+                'codigoPuntoVenta' => $codigoPuntoVenta,
+                'codigoSistema' => $codigoSistema,
+                'codigoSucursal' => $codigoSucursal,
+                'cufd' => $cufd,
+                'cuis' => $cuis,
+                'nit' => $nit,
+                'tipoFacturaDocumento' => $tipoFacturaDocumento,
+                'codigoMotivo' => $codigoMotivo,
+                'cuf' => $cuf,
+            ],
+        ];
 
-        $aoptions = array(
-            'http' => array(
+        $aoptions = [
+            'http' => [
                 'header' => $header,
-                'timeout' => $this->timeout
-            ),
-        );
+                'timeout' => $this->timeout,
+            ],
+        ];
 
         $context = stream_context_create($aoptions);
 
         try {
-            $client = new \SoapClient($wsdl,[
+            $client = new \SoapClient($wsdl, [
                 'stream_context' => $context,
                 'cache_wsdl' => WSDL_CACHE_NONE,
-                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE
+                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE,
             ]);
 
             $resultado = $client->anulacionFactura($parametros);
@@ -1233,11 +1276,12 @@ class SiatController extends Controller
             $data['estado'] = 'success';
             $data['resultado'] = $resultado;
         } catch (SoapFault $fault) {
-            $resultado         = false;
-            $data['estado']    = 'error';
+            $resultado = false;
+            $data['estado'] = 'error';
             $data['resultado'] = $resultado;
             $data['msg'] = $fault;
         }
+
         return json_encode($data, JSON_UNESCAPED_UNICODE);
     }
 
@@ -1245,7 +1289,7 @@ class SiatController extends Controller
         $header,
         $url3,
         $codigoAmbiente,
-        $codigoDocumentoSector ,
+        $codigoDocumentoSector,
         $codigoModalidad,
         $codigoPuntoVenta,
         $codigoSistema,
@@ -1255,57 +1299,57 @@ class SiatController extends Controller
         $nit,
         $cuf,
         $tipoFacturaDocumento
-    ){
+    ) {
 
         // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!
         // $this->verificarConeccion();
         // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!
 
-        $wsdl                   = $url3;
-        $codigoAmbiente         = $codigoAmbiente;
-        $codigoDocumentoSector  = $codigoDocumentoSector; //NUEVO SECTOR EDUCATIIVO
-        $codigoEmision          = 1; //NUEVO LINENA
-        $codigoModalidad        = $codigoModalidad;
-        $codigoPuntoVenta       = $codigoPuntoVenta;
-        $codigoSistema          = $codigoSistema;
-        $codigoSucursal         = $codigoSucursal;
-        $cufd                   = $scufd; //NUEVO
-        $cuis                   = $scuis;
-        $nit                    = $nit;
+        $wsdl = $url3;
+        $codigoAmbiente = $codigoAmbiente;
+        $codigoDocumentoSector = $codigoDocumentoSector; // NUEVO SECTOR EDUCATIIVO
+        $codigoEmision = 1; // NUEVO LINENA
+        $codigoModalidad = $codigoModalidad;
+        $codigoPuntoVenta = $codigoPuntoVenta;
+        $codigoSistema = $codigoSistema;
+        $codigoSucursal = $codigoSucursal;
+        $cufd = $scufd; // NUEVO
+        $cuis = $scuis;
+        $nit = $nit;
         // $tipoFacturaDocumento   = 1; //NUEVO FACTURA CON DERECHO A CREDITO FISCAL
-        $cuf                    = $cuf;
+        $cuf = $cuf;
 
-        $parametros         =  array(
-            'SolicitudServicioReversionAnulacionFactura' => array(
-                'codigoAmbiente'            => $codigoAmbiente,
-                'codigoDocumentoSector'     => $codigoDocumentoSector,
-                'codigoEmision'             => $codigoEmision,
-                'codigoModalidad'           => $codigoModalidad,
-                'codigoPuntoVenta'          => $codigoPuntoVenta,
-                'codigoSistema'             => $codigoSistema,
-                'codigoSucursal'            => $codigoSucursal,
-                'cufd'                      => $cufd,
-                'cuis'                      => $cuis,
-                'nit'                       => $nit,
-                'tipoFacturaDocumento'      => $tipoFacturaDocumento,
-                'cuf'                       => $cuf,
-            )
-        );
+        $parametros = [
+            'SolicitudServicioReversionAnulacionFactura' => [
+                'codigoAmbiente' => $codigoAmbiente,
+                'codigoDocumentoSector' => $codigoDocumentoSector,
+                'codigoEmision' => $codigoEmision,
+                'codigoModalidad' => $codigoModalidad,
+                'codigoPuntoVenta' => $codigoPuntoVenta,
+                'codigoSistema' => $codigoSistema,
+                'codigoSucursal' => $codigoSucursal,
+                'cufd' => $cufd,
+                'cuis' => $cuis,
+                'nit' => $nit,
+                'tipoFacturaDocumento' => $tipoFacturaDocumento,
+                'cuf' => $cuf,
+            ],
+        ];
 
-        $aoptions = array(
-            'http' => array(
+        $aoptions = [
+            'http' => [
                 'header' => $header,
-                'timeout' => $this->timeout
-            ),
-        );
+                'timeout' => $this->timeout,
+            ],
+        ];
 
         $context = stream_context_create($aoptions);
 
         try {
-            $client = new \SoapClient($wsdl,[
+            $client = new \SoapClient($wsdl, [
                 'stream_context' => $context,
-                'cache_wsdl'     => WSDL_CACHE_NONE,
-                'compression'    => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE
+                'cache_wsdl' => WSDL_CACHE_NONE,
+                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE,
             ]);
 
             $resultado = $client->reversionAnulacionFactura($parametros);
@@ -1317,48 +1361,47 @@ class SiatController extends Controller
             $data['estado'] = 'error';
             $data['resultado'] = $resultado;
         }
+
         return json_encode($data, JSON_UNESCAPED_UNICODE);
 
     }
 
-
-
-
-    public function consultaPuntoVenta($header,$url4, $codigoAmbiente, $codigoSistema, $codigoSucursal, $scuis, $nit){
+    public function consultaPuntoVenta($header, $url4, $codigoAmbiente, $codigoSistema, $codigoSucursal, $scuis, $nit)
+    {
         // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!
         // $this->verificarConeccion();
         // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!
-        $wsdl               = $url4;
-        $codigoAmbiente     = $codigoAmbiente;
-        $codigoSistema      = $codigoSistema;
-        $codigoSucursal     = $codigoSucursal;
-        $cuis               = $scuis;
-        $nit                = $nit;
+        $wsdl = $url4;
+        $codigoAmbiente = $codigoAmbiente;
+        $codigoSistema = $codigoSistema;
+        $codigoSucursal = $codigoSucursal;
+        $cuis = $scuis;
+        $nit = $nit;
 
-        $parametros         =  array(
-            'SolicitudConsultaPuntoVenta' => array(
-                'codigoAmbiente'    => $codigoAmbiente,
-                'codigoSistema'     => $codigoSistema,
-                'codigoSucursal'    => $codigoSucursal,
-                'cuis'              => $cuis,
-                'nit'               => $nit
-            )
-        );
+        $parametros = [
+            'SolicitudConsultaPuntoVenta' => [
+                'codigoAmbiente' => $codigoAmbiente,
+                'codigoSistema' => $codigoSistema,
+                'codigoSucursal' => $codigoSucursal,
+                'cuis' => $cuis,
+                'nit' => $nit,
+            ],
+        ];
 
-        $aoptions = array(
-            'http' => array(
+        $aoptions = [
+            'http' => [
                 'header' => $header,
-                'timeout' => $this->timeout
-            ),
-        );
+                'timeout' => $this->timeout,
+            ],
+        ];
 
         $context = stream_context_create($aoptions);
 
         try {
-            $client = new \SoapClient($wsdl,[
+            $client = new \SoapClient($wsdl, [
                 'stream_context' => $context,
                 'cache_wsdl' => WSDL_CACHE_NONE,
-                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE
+                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE,
             ]);
 
             $resultado = $client->consultaPuntoVenta($parametros);
@@ -1366,40 +1409,42 @@ class SiatController extends Controller
             $data['estado'] = 'success';
             $data['resultado'] = $resultado;
         } catch (SoapFault $fault) {
-            $resultado         = false;
-            $data['estado']    = 'error';
+            $resultado = false;
+            $data['estado'] = 'error';
             $data['resultado'] = $resultado;
-            $data['msg']       = $fault;
+            $data['msg'] = $fault;
         }
+
         return json_encode($data, JSON_UNESCAPED_UNICODE);
     }
 
-    public function verificarComunicacion($url1,$header){
+    public function verificarComunicacion($url1, $header)
+    {
         $wsdl = $url1;
-        $aoptions = array(
-            'http' => array(
+        $aoptions = [
+            'http' => [
                 'header' => $header,
-                'timeout' => $this->timeout
-            ),
-        );
+                'timeout' => $this->timeout,
+            ],
+        ];
 
         $context = stream_context_create($aoptions);
-        $data    = array();
+        $data = [];
 
         try {
-            $client = new \SoapClient($wsdl,[
+            $client = new \SoapClient($wsdl, [
                 'stream_context' => $context,
-                'cache_wsdl'     => WSDL_CACHE_NONE,
-                'compression'    => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE
+                'cache_wsdl' => WSDL_CACHE_NONE,
+                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE,
             ]);
-            $resultado         = $client->verificarComunicacion();
-            $data['estado']    = 'success';
+            $resultado = $client->verificarComunicacion();
+            $data['estado'] = 'success';
             $data['resultado'] = $resultado;
         } catch (SoapFault $fault) {
-            $resultado         = false;
-            $data['estado']    = 'error';
+            $resultado = false;
+            $data['estado'] = 'error';
             $data['resultado'] = $resultado;
-            $data['msg']       = $fault->getMessage();
+            $data['msg'] = $fault->getMessage();
         }
 
         return json_encode($data, JSON_UNESCAPED_UNICODE);
@@ -1415,7 +1460,7 @@ class SiatController extends Controller
         $codigoSucursal,
         $scuis,
         $nit
-    ){
+    ) {
 
         // dd(
         //     $header,
@@ -1429,71 +1474,72 @@ class SiatController extends Controller
         //     $nit
         // );
 
-        $comunicacion =  json_decode($this->verificarComunicacion($url1,$header));
+        $comunicacion = json_decode($this->verificarComunicacion($url1, $header));
 
         // dd($comunicacion);
 
-        if($comunicacion->estado == "success"){
-            if($comunicacion->resultado->RespuestaComunicacion->transaccion){
-                $wsdl               = $url1;
-                $codigoAmbiente     = $codigoAmbiente;
-                $codigoModalidad    = $codigoModalidad;
-                $codigoPuntoVenta   = $codigoPuntoVenta;
-                $codigoSistema      = $codigoSistema;
-                $codigoSucursal     = $codigoSucursal;
-                $cuis               = $scuis;
-                $nit                = $nit;
-                $parametros         =  array(
-                    'SolicitudCufd' => array(
-                        'codigoAmbiente'    => $codigoAmbiente,
-                        'codigoModalidad'   => $codigoModalidad,
-                        'codigoPuntoVenta'  => $codigoPuntoVenta,
-                        'codigoSistema'     => $codigoSistema,
-                        'codigoSucursal'    => $codigoSucursal,
-                        'cuis'              => $cuis,
-                        'nit'               => $nit
-                    )
-                );
-                $aoptions = array(
-                    'http' => array(
+        if ($comunicacion->estado == 'success') {
+            if ($comunicacion->resultado->RespuestaComunicacion->transaccion) {
+                $wsdl = $url1;
+                $codigoAmbiente = $codigoAmbiente;
+                $codigoModalidad = $codigoModalidad;
+                $codigoPuntoVenta = $codigoPuntoVenta;
+                $codigoSistema = $codigoSistema;
+                $codigoSucursal = $codigoSucursal;
+                $cuis = $scuis;
+                $nit = $nit;
+                $parametros = [
+                    'SolicitudCufd' => [
+                        'codigoAmbiente' => $codigoAmbiente,
+                        'codigoModalidad' => $codigoModalidad,
+                        'codigoPuntoVenta' => $codigoPuntoVenta,
+                        'codigoSistema' => $codigoSistema,
+                        'codigoSucursal' => $codigoSucursal,
+                        'cuis' => $cuis,
+                        'nit' => $nit,
+                    ],
+                ];
+                $aoptions = [
+                    'http' => [
                         'header' => $header,
-                        'timeout' => $this->timeout
-                    ),
-                );
+                        'timeout' => $this->timeout,
+                    ],
+                ];
                 $context = stream_context_create($aoptions);
                 try {
-                    $client = new \SoapClient($wsdl,[
+                    $client = new \SoapClient($wsdl, [
                         'stream_context' => $context,
-                        'cache_wsdl'     => WSDL_CACHE_NONE,
-                        'compression'    => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE
+                        'cache_wsdl' => WSDL_CACHE_NONE,
+                        'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE,
                     ]);
 
-                    $resultado         = $client->cufd($parametros);
-                    $data['estado']    = 'success';
+                    $resultado = $client->cufd($parametros);
+                    $data['estado'] = 'success';
                     $data['resultado'] = $resultado;
                 } catch (SoapFault $fault) {
-                    $resultado           = false;
-                    $data['estado']      = 'error';
-                    $data['resultado']   = $resultado;
-                    $data['error']       = $fault;
-                    $data['msgS']        = $fault->getMessage();
-                }   catch (Exception $e) {
+                    $resultado = false;
+                    $data['estado'] = 'error';
+                    $data['resultado'] = $resultado;
+                    $data['error'] = $fault;
+                    $data['msgS'] = $fault->getMessage();
+                } catch (Exception $e) {
                     // Captura cualquier otra excepción y maneja el error
-                    $data['msgE']        = $e->getMessage();
+                    $data['msgE'] = $e->getMessage();
                 }
 
                 // dd($data);
 
                 return json_encode($data, JSON_UNESCAPED_UNICODE);
 
-            }else{
-                $data['estado']     = 'error';
-                $data['resultado']  = $comunicacion->resultado;
+            } else {
+                $data['estado'] = 'error';
+                $data['resultado'] = $comunicacion->resultado;
             }
-        }else{
-            $data['estado']    = 'error';
+        } else {
+            $data['estado'] = 'error';
             $data['resultado'] = $comunicacion;
         }
+
         return json_encode($data, JSON_UNESCAPED_UNICODE);
     }
 
@@ -1770,33 +1816,33 @@ class SiatController extends Controller
 
         $cufdRescatadoUtilizar = [
             'estado' => false,
-            'cufd'   => null,
-            'error'  => null
+            'cufd' => null,
+            'error' => null,
         ];
 
         $cufdDelDia = Cufd::where('sucursal_id', $sucursal_id)
-                ->where('cuis_id', $cuis_id)
-                ->where('punto_venta_id', $punto_venta_id)
-                ->where('codigo_ambiente', $codigoAmbiente)
-                ->where('version', config('control.VERSION'))
-                ->latest()
-                ->first();
+            ->where('cuis_id', $cuis_id)
+            ->where('punto_venta_id', $punto_venta_id)
+            ->where('codigo_ambiente', $codigoAmbiente)
+            ->where('version', config('control.VERSION'))
+            ->latest()
+            ->first();
 
         // Verificar si existe un CUFD vigente
         if ($cufdDelDia && Carbon::parse($cufdDelDia->fecha_vigencia)->gt(now())) {
 
             $cufdRescatadoUtilizar['estado'] = true;
-            $cufdRescatadoUtilizar['cufd']   = $cufdDelDia;
+            $cufdRescatadoUtilizar['cufd'] = $cufdDelDia;
 
             return $cufdRescatadoUtilizar;
         }
 
         // Si no existe o está vencido, solicitar un nuevo CUFD
-        $sucursal    = Sucursal::find($sucursal_id);
-        $cuis        = Cuis::find($cuis_id);
+        $sucursal = Sucursal::find($sucursal_id);
+        $cuis = Cuis::find($cuis_id);
         $punto_venta = PuntoVenta::find($punto_venta_id);
 
-        $urlApiServicioSiat = new UrlApiServicioSiat();
+        $urlApiServicioSiat = new UrlApiServicioSiat;
 
         $UrlSincronizacion = $urlApiServicioSiat->getUrlCodigos(
             $codigoAmbiente,
@@ -1804,14 +1850,14 @@ class SiatController extends Controller
             config('control.VERSION')
         );
 
-        $header           = $configuracion->api_token;
-        $url1             = $UrlSincronizacion->url_servicio;
-        $codigoModalidad  = config('control.MODALIDAD');
+        $header = $configuracion->api_token;
+        $url1 = $UrlSincronizacion->url_servicio;
+        $codigoModalidad = config('control.MODALIDAD');
         $codigoPuntoVenta = $punto_venta->codigoPuntoVenta;
-        $codigoSistema    = $configuracion->codigo_sistema;
-        $codigoSucursal   = $sucursal->codigo_sucursal;
-        $scuis            = $cuis->codigo;
-        $nit              = $configuracion->nit;
+        $codigoSistema = $configuracion->codigo_sistema;
+        $codigoSucursal = $sucursal->codigo_sucursal;
+        $scuis = $cuis->codigo;
+        $nit = $configuracion->nit;
 
         $cufd = json_decode($this->cufd(
             $header,
@@ -1827,33 +1873,33 @@ class SiatController extends Controller
 
         // Validar respuesta del SIAT
         if (
-            ($cufd->estado ?? null) == "success" &&
+            ($cufd->estado ?? null) == 'success' &&
             ($cufd->resultado->RespuestaCufd->transaccion ?? false)
         ) {
 
             $respuesta = $cufd->resultado->RespuestaCufd;
 
-            $cufdNew                     = new Cufd();
+            $cufdNew = new Cufd;
             $cufdNew->usuario_creador_id = Auth::user()->id;
-            $cufdNew->sucursal_id        = $sucursal_id;
-            $cufdNew->cuis_id            = $cuis_id;
-            $cufdNew->punto_venta_id     = $punto_venta_id;
-            $cufdNew->codigo_ambiente    = $codigoAmbiente;
-            $cufdNew->codigo             = $respuesta->codigo;
-            $cufdNew->direccion          = $respuesta->direccion;
-            $cufdNew->version            = config('control.VERSION');
-            $cufdNew->codigo_control     = $respuesta->codigoControl;
-            $cufdNew->codigo_interno     = $respuesta->codigoInterno ?? null;
-            $cufdNew->fecha_vigencia     = Carbon::parse($respuesta->fechaVigencia)->format('Y-m-d H:i:s');
+            $cufdNew->sucursal_id = $sucursal_id;
+            $cufdNew->cuis_id = $cuis_id;
+            $cufdNew->punto_venta_id = $punto_venta_id;
+            $cufdNew->codigo_ambiente = $codigoAmbiente;
+            $cufdNew->codigo = $respuesta->codigo;
+            $cufdNew->direccion = $respuesta->direccion;
+            $cufdNew->version = config('control.VERSION');
+            $cufdNew->codigo_control = $respuesta->codigoControl;
+            $cufdNew->codigo_interno = $respuesta->codigoInterno ?? null;
+            $cufdNew->fecha_vigencia = Carbon::parse($respuesta->fechaVigencia)->format('Y-m-d H:i:s');
             $cufdNew->save();
 
             $cufdRescatadoUtilizar['estado'] = true;
-            $cufdRescatadoUtilizar['cufd']   = $cufdNew;
-        }else {
+            $cufdRescatadoUtilizar['cufd'] = $cufdNew;
+        } else {
 
             $cufdRescatadoUtilizar['estado'] = false;
-            $cufdRescatadoUtilizar['cufd']   = null;
-            $cufdRescatadoUtilizar['error']  = $cufd->resultado->RespuestaCufd->mensajesList ?? $cufd ?? 'No se pudo obtener una respuesta del SIAT';
+            $cufdRescatadoUtilizar['cufd'] = null;
+            $cufdRescatadoUtilizar['error'] = $cufd->resultado->RespuestaCufd->mensajesList ?? $cufd ?? 'No se pudo obtener una respuesta del SIAT';
         }
 
         return $cufdRescatadoUtilizar;
@@ -2125,43 +2171,43 @@ class SiatController extends Controller
         $nit,
 
         $nitVeri
-        ){
+    ) {
         // $this->verificarConeccion();
-        $wsdl                   = $url1;
-        $codigoAmbiente         = $codigoAmbiente;
-        $codigoModalidad        = $codigoPuntoVenta;
-        $codigoSistema          = $codigoSistema;
-        $codigoSucursal         = $codigoSucursal;
-        $cuis                   = $scuis;
-        $nit                    = $nit;
-        $nitParaVerificacion    = $nitVeri;
+        $wsdl = $url1;
+        $codigoAmbiente = $codigoAmbiente;
+        $codigoModalidad = $codigoPuntoVenta;
+        $codigoSistema = $codigoSistema;
+        $codigoSucursal = $codigoSucursal;
+        $cuis = $scuis;
+        $nit = $nit;
+        $nitParaVerificacion = $nitVeri;
 
-        $parametros         =  array(
-            'SolicitudVerificarNit' => array(
-                'codigoAmbiente'        => $codigoAmbiente,
-                'codigoModalidad'       => $codigoModalidad,
-                'codigoSistema'         => $codigoSistema,
-                'codigoSucursal'        => $codigoSucursal,
-                'cuis'                  => $cuis,
-                'nit'                   => $nit,
-                'nitParaVerificacion'   => $nitParaVerificacion
-            )
-        );
+        $parametros = [
+            'SolicitudVerificarNit' => [
+                'codigoAmbiente' => $codigoAmbiente,
+                'codigoModalidad' => $codigoModalidad,
+                'codigoSistema' => $codigoSistema,
+                'codigoSucursal' => $codigoSucursal,
+                'cuis' => $cuis,
+                'nit' => $nit,
+                'nitParaVerificacion' => $nitParaVerificacion,
+            ],
+        ];
 
-        $aoptions = array(
-            'http' => array(
+        $aoptions = [
+            'http' => [
                 'header' => $header,
-                'timeout' => $this->timeout
-            ),
-        );
+                'timeout' => $this->timeout,
+            ],
+        ];
 
         $context = stream_context_create($aoptions);
 
         try {
-            $client = new \SoapClient($wsdl,[
-                'stream_context'    => $context,
-                'cache_wsdl'        => WSDL_CACHE_NONE,
-                'compression'       => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE
+            $client = new \SoapClient($wsdl, [
+                'stream_context' => $context,
+                'cache_wsdl' => WSDL_CACHE_NONE,
+                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE,
             ]);
 
             $resultado = $client->verificarNit($parametros);
@@ -2169,11 +2215,12 @@ class SiatController extends Controller
             $data['estado'] = 'success';
             $data['resultado'] = $resultado;
         } catch (SoapFault $fault) {
-            $resultado         = false;
-            $data['estado']    = 'error';
+            $resultado = false;
+            $data['estado'] = 'error';
             $data['resultado'] = $resultado;
-            $data['mensaje']   = $fault->getMessage();
+            $data['mensaje'] = $fault->getMessage();
         }
+
         return json_encode($data, JSON_UNESCAPED_UNICODE);
     }
     /*

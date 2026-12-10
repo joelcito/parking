@@ -14,6 +14,11 @@ class Factura extends Model
 
     protected $fillable = [
         'recepcion_id',
+        'sucursal_id', 'punto_venta_id', 'cufd_id', 'cuf', 'numero_fiscal', 'version',
+        'codigo_ambiente', 'tipo_documento', 'tipo_moneda', 'codigo_metodo_pago',
+        'complemento', 'excepcion', 'tipo_facturacion', 'estado_siat', 'codigo_recepcion',
+        'xml_fiscal', 'respuesta_siat', 'iva', 'cafc',
+        'codigo_evento', 'codigo_recepcion_paquete',
         'numero',
         'nit_cliente',
         'razon_social_cliente',
@@ -37,6 +42,13 @@ class Factura extends Model
     ];
 
     protected $casts = [
+        'fecha_anulacion' => 'datetime',
+        'fecha_reversion' => 'datetime',
+        'respuesta_anulacion' => 'array',
+        'respuesta_reversion' => 'array',
+        'respuesta_siat' => 'array',
+        'excepcion' => 'boolean',
+        'iva' => 'decimal:2',
         'minutos_cobrados' => 'integer',
         'desde_minutos' => 'integer',
         'hasta_minutos' => 'integer',
@@ -53,6 +65,34 @@ class Factura extends Model
         'updated_at' => 'datetime',
         'deleted_at' => 'datetime',
     ];
+
+    public function puedeAnular(): bool
+    {
+        return filled($this->cuf) && filled($this->xml_fiscal) && $this->estado_siat === 'aceptada'
+            && in_array($this->estado, ['pagada', 'pendiente'], true) && $this->fecha_reversion === null;
+    }
+
+    public function estadoFiscal(): string
+    {
+        if ($this->estado === 'anulada' || $this->estado_siat === 'anulada') {
+            return 'Anulada';
+        }
+
+        return match ($this->estado_siat) {
+            'aceptada' => 'Vigente',
+            'pendiente_envio' => 'Pendiente de envío',
+            'pendiente_validacion' => 'Pendiente de validación',
+            'observada' => 'Observada',
+            default => filled($this->cuf) && filled($this->xml_fiscal) ? 'Sin confirmación SIAT' : 'Comprobante interno',
+        };
+    }
+
+    public function puedeRevertirAnulacion(): bool
+    {
+        return filled($this->cuf) && filled($this->xml_fiscal) && $this->estado === 'anulada'
+            && $this->estado_siat === 'anulada' && $this->fecha_reversion === null
+            && in_array($this->estado_antes_anulacion, ['pagada', 'pendiente'], true);
+    }
 
     // Relaciones con tablas de negocio
     public function recepcion(): BelongsTo

@@ -239,6 +239,8 @@
             $('#charge-discount-display').text(formatoMoneda(0));
             $('#charge-surcharge').text(formatoMoneda(0));
             $('#charge-total').text(formatoMoneda(0));
+            $('#charge-iva-line').prop('hidden', true);
+            $('#charge-iva').text(formatoMoneda(0));
         }
 
         function consultarImporte() {
@@ -266,7 +268,8 @@
                 method: 'GET',
                 data: {
                     ticket_perdido: ticketPerdido ? 1 : 0,
-                    descuento: descuento
+                    descuento: descuento,
+                    tipo_facturacion: $('#charge-emission').val() || 'online'
                 }
             });
 
@@ -289,6 +292,8 @@
                     $('#charge-discount-display').text(formatoMoneda(datos.descuento));
                     $('#charge-surcharge').text(formatoMoneda(datos.multa));
                     $('#charge-total').text(formatoMoneda(datos.monto_total));
+                    $('#charge-iva-line').prop('hidden', !Number(datos.iva));
+                    $('#charge-iva').text(formatoMoneda(datos.iva));
 
                     calculoValido = true;
                 })
@@ -332,7 +337,7 @@
         function actualizarDocumento() {
             reiniciarVerificacionNit();
             const tipo = $('#charge-document-type').val();
-            $('#charge-verify-nit').prop('hidden', tipo !== '5');
+            $('#charge-verify-nit').prop('hidden', tipo !== '5' || $('#charge-emission').val() !== 'online');
             $('#charge-complement-section').prop('hidden', tipo !== '1');
             $('#charge-complement').prop('disabled', tipo !== '1');
             if (tipo !== '1') {
@@ -346,6 +351,13 @@
             const offline = $(this).val() === 'offline';
             $('#charge-offline-section').prop('hidden', !offline).prop('disabled', !offline);
             $('#charge-use-cafc').trigger('change');
+            actualizarDocumento();
+            consultarImporte();
+        });
+        $(document).on('change', '#payment', function () {
+            const tarjeta = $(this).find('option:selected').text().toLocaleUpperCase().includes('TARJETA');
+            $('#charge-card-section').prop('hidden', !tarjeta);
+            $('#charge-card-number').prop('disabled', !tarjeta).prop('required', tarjeta);
         });
         $(document).on('change', '#charge-use-cafc', function () {
             const usaCafc = $(this).val() === 'Si';
@@ -397,15 +409,20 @@
             }
 
             cargarCatalogo('#charge-document-type', facturacion.tipoDocumento, 5);
+            cargarCatalogo('#payment', facturacion.tipoMetodoPago, 1);
+            $('#payment').trigger('change');
             cargarCatalogo('#charge-currency', facturacion.tipoMonedas, 1);
-            $('#charge-verify-nit').prop('hidden', $('#charge-document-type').val() !== '5');
-            const cufdActual = facturacion.cufd?.cufd;
+            $('#charge-verify-nit').prop('hidden', $('#charge-document-type').val() !== '5' || $('#charge-emission').val() !== 'online');
             const $cufd = $('#charge-offline-cufd');
-            if (cufdActual?.id && !$cufd.find('option').toArray().some(opcion => opcion.value === String(cufdActual.id))) {
-                $cufd.append($('<option>').val(cufdActual.id).text(
-                    `${cufdActual.codigo_control} | Hasta ${cufdActual.fecha_vigencia}`
-                ));
-            }
+            const seleccionado = $cufd.val();
+            $cufd.empty().append($('<option>').val('').text('Seleccione un CUFD'));
+            (facturacion.cufdsOffline || []).forEach(function (cufd) {
+                $cufd.append($('<option>').val(cufd.id).text(`${cufd.codigo_control} | Hasta ${cufd.fecha_vigencia}`));
+            });
+            $cufd.val(seleccionado);
+            $('#charge-currency option').each(function () {
+                $(this).prop('disabled', this.value !== '1' && this.value !== '');
+            });
 
             if (facturacion.cuis === null) {
                 $estado.append($('<span>').addClass('badge red').text('No existe un CUIS vigente para este usuario.'));
@@ -456,7 +473,8 @@
             $form[0].reset();
             reiniciarVerificacionNit();
             actualizarDocumento();
-            $('#charge-emission').trigger('change');
+            $('#charge-offline-section').prop('hidden', true).prop('disabled', true);
+            $('#payment').trigger('change');
 
             const $fila = $(this).closest('tr');
 
@@ -498,12 +516,7 @@
                 return;
             }
 
-            if ($('#charge-emission').val() === 'offline') {
-                notify('La emisión fiscal fuera de línea está pendiente de integración.', 'warning');
-                return;
-            }
-
-            if ($('#charge-document-type').val() === '5' &&
+            if ($('#charge-emission').val() === 'online' && $('#charge-document-type').val() === '5' &&
                 nitVerificado !== $('#tax-id').val().trim() && !$('#charge-exception').is(':checked')) {
                 notify('Verifique el NIT antes de confirmar el cobro.', 'warning');
                 return;
@@ -511,6 +524,14 @@
 
             const $boton = $form.find('[type="submit"]');
             $boton.prop('disabled', true);
+
+            const ventanaFactura = window.open('about:blank', '_blank', 'width=500,height=800,scrollbars=yes,resizable=yes');
+            let cobroConfirmado = false;
+            if (ventanaFactura) {
+                ventanaFactura.opener = null;
+                ventanaFactura.document.title = 'Preparando factura';
+                ventanaFactura.document.body.textContent = 'Emitiendo la factura. Esta ventana se actualizará al confirmar el cobro…';
+            }
 
             request({
                 url: urls.confirmar(recepcionActual),
@@ -525,7 +546,13 @@
                     tipo_moneda: $('#charge-currency').val(),
                     complemento: $('#charge-complement').val(),
                     excepcion: $('#charge-exception').is(':checked') ? 1 : 0,
-                    tipo_facturacion: $('#charge-emission').val()
+                    tipo_facturacion: $('#charge-emission').val(),
+                    fecha_emision_offLine: $('#charge-offline-date').val(),
+                    hora_emision_offLine: $('#charge-offline-time').val(),
+                    cufd_offLine: $('#charge-offline-cufd').val(),
+                    uso_cafc: $('#charge-emission').val() === 'offline' ? $('#charge-use-cafc').val() : 'No',
+                    numero_factura_cafc: $('#charge-cafc-number').is(':enabled') ? $('#charge-cafc-number').val() : '',
+                    numero_tarjeta: $('#charge-card-number').is(':enabled') ? $('#charge-card-number').val() : ''
                 }
             })
                 .done(function (response) {
@@ -534,10 +561,30 @@
                         return;
                     }
 
-                    notify(
-                        response.message || 'Cobro registrado correctamente.',
-                        'success'
-                    );
+                    cobroConfirmado = true;
+                    const impresion = response.data?.impresion_rollo;
+                    if (impresion && ventanaFactura && !ventanaFactura.closed) {
+                        ventanaFactura.location.replace(impresion);
+                    } else if (impresion) {
+                        Swal.fire({
+                            icon: 'success',
+                            title: 'Factura emitida',
+                            text: 'Abre la factura en rollo para imprimirla.',
+                            confirmButtonText: 'Abrir factura',
+                            showCancelButton: true,
+                            cancelButtonText: 'Cerrar'
+                        }).then(function (resultado) {
+                            if (resultado.isConfirmed) {
+                                window.open(impresion, '_blank', 'noopener');
+                            }
+                        });
+                    }
+                    if (!impresion || (ventanaFactura && !ventanaFactura.closed)) {
+                        notify(response.message || 'Cobro registrado correctamente.', 'success');
+                    }
+                    if (!impresion && ventanaFactura && !ventanaFactura.closed) {
+                        ventanaFactura.close();
+                    }
 
                     closeModal('charge');
                     recepcionActual = null;
@@ -549,6 +596,9 @@
                 })
                 .fail(mostrarErrores)
                 .always(function () {
+                    if (!cobroConfirmado && ventanaFactura && !ventanaFactura.closed) {
+                        ventanaFactura.close();
+                    }
                     $boton.prop('disabled', false);
                 });
         });

@@ -2,17 +2,16 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Piso;
-use App\Models\Espacio;
-use App\Models\Recepcion;
 use App\Models\AsignacionEspacio;
-use App\Services\TarifarioService;
-use Illuminate\View\View;
-use App\Models\Persona;
 use App\Models\Auto;
 use App\Models\Factura;
-use Illuminate\Http\Request;
+use App\Models\Persona;
+use App\Models\Piso;
+use App\Models\Recepcion;
+use App\Services\TarifarioService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\View\View;
 
 class ParkingController extends Controller
 {
@@ -22,10 +21,10 @@ class ParkingController extends Controller
     }
 
     public function index(
-    Request $request,
-    string $module = 'recepcion',
-    TarifarioService $tarifarioService
-): View|\Illuminate\Http\JsonResponse {
+        Request $request,
+        string $module,
+        TarifarioService $tarifarioService
+    ): View|JsonResponse {
         $modules = collect(config('parqueo.navigation'))->collapse();
 
         abort_unless($modules->has($module), 404);
@@ -48,66 +47,66 @@ class ParkingController extends Controller
             $datos['tarifasMotocicletas'] = $tarifarioService->listarActivosPorTipo('motocicleta');
         }
         if ($module === 'cobros') {
-    $busqueda = trim($request->query('search', ''));
+            $busqueda = trim($request->query('search', ''));
 
-    $porPagina = (int) $request->query('per_page', 5);
-    $porPagina = in_array($porPagina, [5, 10, 25, 50, 100], true)
-        ? $porPagina
-        : 5;
+            $porPagina = (int) $request->query('per_page', 5);
+            $porPagina = in_array($porPagina, [5, 10, 25, 50, 100], true)
+                ? $porPagina
+                : 5;
 
-    $paginador = Recepcion::with([
-        'auto.persona',
-        'espacio.piso',
-    ])
-        ->where('estado', 'activo')
-        ->whereHas('auto', function ($query) use ($busqueda) {
-            $query->whereIn('categoria_parqueo', [
-                'cliente',
-                'propietario',
-                'administrativo',
-            ]);
+            $paginador = Recepcion::with([
+                'auto.persona',
+                'espacio.piso',
+            ])
+                ->where('estado', 'activo')
+                ->whereHas('auto', function ($query) use ($busqueda) {
+                    $query->whereIn('categoria_parqueo', [
+                        'cliente',
+                        'propietario',
+                        'administrativo',
+                    ]);
 
-            if ($busqueda !== '') {
-                $query->where('placa', 'ILIKE', "%{$busqueda}%");
+                    if ($busqueda !== '') {
+                        $query->where('placa', 'ILIKE', "%{$busqueda}%");
+                    }
+                })
+                ->orderBy('fecha_hora_ingreso')
+                ->paginate($porPagina);
+
+            $datos['recepciones'] = $paginador;
+
+            if ($request->ajax()) {
+                $recepciones = $paginador->getCollection()->map(function ($recepcion) {
+                    return [
+                        'id' => $recepcion->id,
+                        'placa' => $recepcion->auto->placa,
+                        'tipo' => $recepcion->auto->tipo,
+                        'categoria_parqueo' => $recepcion->auto->categoria_parqueo,
+                        'piso' => $recepcion->espacio->piso->nombre,
+                        'espacio' => $recepcion->espacio->codigo,
+                        'fecha_hora_ingreso' => $recepcion->fecha_hora_ingreso->format('d/m/Y H:i'),
+                        'numero_ticket' => str_pad(
+                            (string) $recepcion->numero_ticket,
+                            6,
+                            '0',
+                            STR_PAD_LEFT
+                        ),
+                    ];
+                });
+
+                return response()->json([
+                    'recepciones' => $recepciones,
+                    'paginacion' => [
+                        'pagina_actual' => $paginador->currentPage(),
+                        'ultima_pagina' => $paginador->lastPage(),
+                        'por_pagina' => $paginador->perPage(),
+                        'total' => $paginador->total(),
+                        'desde' => $paginador->firstItem(),
+                        'hasta' => $paginador->lastItem(),
+                    ],
+                ]);
             }
-        })
-        ->orderBy('fecha_hora_ingreso')
-        ->paginate($porPagina);
-
-    $datos['recepciones'] = $paginador;
-
-    if ($request->ajax()) {
-        $recepciones = $paginador->getCollection()->map(function ($recepcion) {
-            return [
-                'id' => $recepcion->id,
-                'placa' => $recepcion->auto->placa,
-                'tipo' => $recepcion->auto->tipo,
-                'categoria_parqueo' => $recepcion->auto->categoria_parqueo,
-                'piso' => $recepcion->espacio->piso->nombre,
-                'espacio' => $recepcion->espacio->codigo,
-                'fecha_hora_ingreso' => $recepcion->fecha_hora_ingreso->format('d/m/Y H:i'),
-                'numero_ticket' => str_pad(
-                    (string) $recepcion->numero_ticket,
-                    6,
-                    '0',
-                    STR_PAD_LEFT
-                ),
-            ];
-        });
-
-        return response()->json([
-            'recepciones' => $recepciones,
-            'paginacion' => [
-                'pagina_actual' => $paginador->currentPage(),
-                'ultima_pagina' => $paginador->lastPage(),
-                'por_pagina' => $paginador->perPage(),
-                'total' => $paginador->total(),
-                'desde' => $paginador->firstItem(),
-                'hasta' => $paginador->lastItem(),
-            ],
-        ]);
-    }
-}
+        }
 
         if ($module === 'facturas') {
             $busqueda = trim($request->query('search', ''));
@@ -121,14 +120,14 @@ class ParkingController extends Controller
                 'recepcion.auto.persona',
             ])
                 ->when($busqueda !== '', function ($query) use ($busqueda) {
-    $query->where(function ($filtro) use ($busqueda) {
-        $filtro->where('numero', 'ILIKE', "%{$busqueda}%")
-            ->orWhere('razon_social_cliente', 'ILIKE', "%{$busqueda}%")
-            ->orWhereHas('recepcion.auto', function ($q) use ($busqueda) {
-                $q->where('placa', 'ILIKE', "%{$busqueda}%");
-            });
-    });
-})
+                    $query->where(function ($filtro) use ($busqueda) {
+                        $filtro->where('numero', 'ILIKE', "%{$busqueda}%")
+                            ->orWhere('razon_social_cliente', 'ILIKE', "%{$busqueda}%")
+                            ->orWhereHas('recepcion.auto', function ($q) use ($busqueda) {
+                                $q->where('placa', 'ILIKE', "%{$busqueda}%");
+                            });
+                    });
+                })
                 ->orderByDesc('fecha_emision')
                 ->paginate($porPagina);
 
@@ -145,11 +144,22 @@ class ParkingController extends Controller
                         'metodo_pago' => ucfirst(str_replace('_', ' ', $factura->metodo_pago)),
                         'monto_total' => number_format($factura->monto_total, 2, ',', '.'),
                         'estado' => ucfirst($factura->estado),
+                        'estado_fiscal' => $factura->estadoFiscal(),
+                        'version' => $factura->version,
+                        'impresion_rollo' => route('facturas.imprimir', [$factura->id, 'rollo']),
+                        'impresion_carta' => route('facturas.imprimir', [$factura->id, 'carta']),
+                        'verificacion_siat' => $factura->xml_fiscal ? route('facturas.verificar', $factura->id) : null,
+                        'anular_url' => $factura->puedeAnular() ? route('facturas.anular', $factura->id) : null,
+                        'revertir_url' => $factura->puedeRevertirAnulacion() ? route('facturas.revertir', $factura->id) : null,
                     ];
                 });
 
                 return response()->json([
                     'facturas' => $facturas,
+                    'resumen' => [
+                        'cantidad' => Factura::count(),
+                        'total' => (float) Factura::where('estado', 'pagada')->sum('monto_total'),
+                    ],
                     'paginacion' => [
                         'pagina_actual' => $paginador->currentPage(),
                         'ultima_pagina' => $paginador->lastPage(),
@@ -168,15 +178,13 @@ class ParkingController extends Controller
             ];
         }
 
-                
         if ($module === 'pisos') {
             $pisos = Piso::with([
-                'espacios' => fn ($query) => $query->orderBy('codigo')
+                'espacios' => fn ($query) => $query->orderBy('codigo'),
             ])
                 ->orderBy('id')
                 ->get();
 
-        
             $espaciosOcupadosPorAsignacion = AsignacionEspacio::where('estado', true)
                 ->whereNull('fecha_fin')
                 ->pluck('espacio_id')
@@ -186,17 +194,14 @@ class ParkingController extends Controller
                 fn ($piso) => $piso->espacios
             );
 
-
             $ocupados = $espacios->filter(
-                fn ($espacio) =>
-                    $espacio->estado === 'ocupado'
+                fn ($espacio) => $espacio->estado === 'ocupado'
                     || in_array($espacio->id, $espaciosOcupadosPorAsignacion)
             )->count();
 
             $disponibles = $espacios->filter(
-                fn ($espacio) =>
-                    $espacio->estado === 'disponible'
-                    && !in_array($espacio->id, $espaciosOcupadosPorAsignacion)
+                fn ($espacio) => $espacio->estado === 'disponible'
+                    && ! in_array($espacio->id, $espaciosOcupadosPorAsignacion)
             )->count();
 
             $datos['pisos'] = $pisos;
@@ -204,20 +209,19 @@ class ParkingController extends Controller
             $datos['espaciosOcupadosPorAsignacion'] = $espaciosOcupadosPorAsignacion;
 
             $reservados = $espacios->whereIn('estado', [
-            'mantenimiento',
-            'inactivo',
-        ])->count();
+                'mantenimiento',
+                'inactivo',
+            ])->count();
 
-        $datos['resumen'] = [
-            'capacidad_total' => $pisos->sum('capacidad'),
-            'espacios_totales' => $espacios->count(),
-            'disponibles' => $disponibles,
-            'ocupados' => $ocupados,
-            'reservados' => $reservados,
-            'vehiculos_estacionados' => Recepcion::where('estado', 'activo')->count(),
-        ];
+            $datos['resumen'] = [
+                'capacidad_total' => $pisos->sum('capacidad'),
+                'espacios_totales' => $espacios->count(),
+                'disponibles' => $disponibles,
+                'ocupados' => $ocupados,
+                'reservados' => $reservados,
+                'vehiculos_estacionados' => Recepcion::where('estado', 'activo')->count(),
+            ];
         }
-
 
         if ($module === 'personas') {
             $datos['personas'] = Persona::with('autos')

@@ -85,6 +85,140 @@ test('jQuery modal opens, initialises Select2 inside it, closes and reopens clea
     } finally { dom.window.close(); }
 });
 
+test('charge Select2 stays directly below its field when the modal is scrolled', async () => {
+    const { dom, $ } = await browser();
+    try {
+        $('body').append('<template id="demo-charge"><div class="modal-header"><h2>Cobro</h2></div><div class="modal-body"><form id="charge-form"><select id="payment" class="js-select2"><option value="1">Efectivo</option><option value="7">Transferencia</option></select></form></div></template>');
+        dom.window.Parqueo.openModal('charge');
+        const select = $('#payment').data('select2');
+        const parent = $('#modal .modal-dialog')[0];
+        parent.getBoundingClientRect = () => ({ top: -250, left: 80 });
+        select.$container[0].getBoundingClientRect = () => ({ bottom: 540, left: 400 });
+        select.dropdown.$dropdownContainer.offsetParent = () => $(parent);
+        select.dropdown.$dropdown.addClass('select2-dropdown--above');
+        select.dropdown._positionDropdown();
+        assert.equal(select.dropdown.$dropdownContainer[0].style.top, '790px');
+        assert.equal(select.dropdown.$dropdownContainer[0].style.left, '320px');
+        assert.equal(select.dropdown.$dropdown.hasClass('select2-dropdown--below'), true);
+        assert.equal(select.dropdown.$dropdown.hasClass('select2-dropdown--above'), false);
+        parent.getBoundingClientRect = () => ({ top: -400, left: 80 });
+        select.$container[0].getBoundingClientRect = () => ({ bottom: 390, left: 400 });
+        select.dropdown._positionDropdown();
+        assert.equal(select.dropdown.$dropdownContainer[0].style.top, '790px');
+    } finally { dom.window.close(); }
+});
+
+async function chargeBrowser() {
+    const context = await browser({ demo: false });
+    const { dom, $ } = context;
+    const confirmation = $.Deferred();
+    const printWindow = { closed: false, opener: null, document: { title: '', body: {} }, location: { replace(url) { this.url = url; } }, close() { this.closed = true; } };
+    const opens = [];
+    dom.window.open = (...args) => { opens.push(args); return printWindow; };
+    dom.window.Parqueo.notify = () => {};
+    $('#app').append('<input id="charge-search" value=""><select id="charge-per-page"><option>5</option></select><table><tbody id="charges-tbody"></tbody></table><div id="charge-pagination"></div><div id="charge-record-count"></div>');
+    $('body').append(readFileSync('resources/views/cobros/components/modal-charge.blade.php', 'utf8'));
+    dom.window.Parqueo.request = options => {
+        if (options.url.endsWith('/confirmar')) return confirmation.promise();
+        if (options.url.endsWith('/calcular')) return $.Deferred().resolve({ success: true, data: {
+            minutos_estancia: 60, subtotal: 100, descuento: 0, multa: 0, monto_total: 100, iva: 0,
+            facturacion: { cuis: 'CUIS', tipoDocumento: [{ tipo_clasificador: 1, descripcion: 'CI' }], tipoMetodoPago: [{ tipo_clasificador: 1, descripcion: 'EFECTIVO' }], tipoMonedas: [{ tipo_clasificador: 1, descripcion: 'BOLIVIANO' }], cufdsOffline: [] }
+        } }).promise();
+        return $.Deferred().resolve({ recepciones: [{ id: 1, categoria_parqueo: 'cliente', placa: 'ABC123', numero_ticket: 1 }], paginacion: { ultima_pagina: 1 } }).promise();
+    };
+    dom.window.eval(readFileSync('public/assets/parqueo/js/cobros.js', 'utf8'));
+    await new Promise(resolve => setTimeout(resolve, 30));
+    $('[data-charge="1"]').trigger('click');
+    $('#charge-document-type').val('1').trigger('change');
+    $('#tax-id').val('12345');
+    $('#client').val('Flores');
+    return { ...context, confirmation, printWindow, opens };
+}
+
+test('successful charge opens a separate window before AJAX and loads the roll invoice on confirmation', async () => {
+    const { dom, $, confirmation, printWindow, opens } = await chargeBrowser();
+    try {
+        $('#charge-form').trigger('submit');
+        assert.equal(opens.length, 1);
+        assert.equal(opens[0][0], 'about:blank');
+        assert.equal(printWindow.location.url, undefined);
+        confirmation.resolve({ success: true, data: { impresion_rollo: '/parqueo/facturas/10/imprimir/rollo' } });
+        assert.equal(printWindow.location.url, '/parqueo/facturas/10/imprimir/rollo');
+        assert.equal(printWindow.closed, false);
+    } finally { dom.window.close(); }
+});
+
+test('failed charge closes the temporary print window without displaying an invoice', async () => {
+    const { dom, $, confirmation, printWindow } = await chargeBrowser();
+    try {
+        $('#charge-form').trigger('submit');
+        confirmation.reject({ responseJSON: { message: 'SIAT no disponible' } });
+        assert.equal(printWindow.closed, true);
+        assert.equal(printWindow.location.url, undefined);
+    } finally { dom.window.close(); }
+});
+
+test('invoice cancellation requests a synced reason and refreshes the row after confirmation', async () => {
+    const { dom, $ } = await browser({ demo: false });
+    try {
+        $('#app').append('<input id="invoice-search" value=""><select id="invoice-per-page"><option>5</option></select><table id="invoices-table" data-motivos-url="/motivos"><tbody id="invoices-tbody"></tbody></table><div id="invoice-pagination"></div>');
+        const posts = [];
+        let cancelled = false;
+        dom.window.Parqueo.notify = () => {};
+        dom.window.Parqueo.request = options => {
+            if (options.url === '/motivos') return $.Deferred().resolve({ motivos: [{ tipo_clasificador: 1, descripcion: 'Factura mal emitida' }] }).promise();
+            if (options.method === 'POST') {
+                posts.push(options);
+                cancelled = true;
+                return $.Deferred().resolve({ success: true, message: 'Anulada' }).promise();
+            }
+            return $.Deferred().resolve({ facturas: [{ id: 1, numero: '1', estado: cancelled ? 'Anulada' : 'Pagada', anular_url: cancelled ? null : '/anular', revertir_url: cancelled ? '/revertir' : null }], paginacion: { ultima_pagina: 1 } }).promise();
+        };
+        dom.window.Swal.fire = async options => {
+            assert.equal(options.input, 'select');
+            assert.equal(options.inputOptions['1'], 'Factura mal emitida');
+            assert.equal(posts.length, 0);
+            const cancelButton = dom.window.document.createElement('button');
+            cancelButton.style.display = 'inline-block';
+            const reasonInput = dom.window.document.createElement('select');
+            dom.window.Swal.getCancelButton = () => cancelButton;
+            dom.window.Swal.getInput = () => reasonInput;
+            const result = await options.preConfirm('1');
+            assert.equal(cancelButton.style.display, 'none');
+            assert.equal(reasonInput.disabled, true);
+            return { isConfirmed: true, value: result };
+        };
+        dom.window.eval(readFileSync('public/assets/parqueo/js/facturas.js', 'utf8'));
+        await new Promise(resolve => setTimeout(resolve, 30));
+        $('[data-anular-factura]').trigger('click');
+        await new Promise(resolve => setTimeout(resolve, 30));
+        assert.equal(posts.length, 1);
+        assert.equal(posts[0].data.motivo, '1');
+        assert.equal($('[data-anular-factura]').length, 0);
+        assert.equal($('[data-revertir-factura]').length, 1);
+    } finally { dom.window.close(); }
+});
+
+test('invoice reversal does not send a request when the user cancels the confirmation', async () => {
+    const { dom, $ } = await browser({ demo: false });
+    try {
+        $('#app').append('<input id="invoice-search" value=""><select id="invoice-per-page"><option>5</option></select><table id="invoices-table"><tbody id="invoices-tbody"></tbody></table><div id="invoice-pagination"></div>');
+        dom.window.Parqueo.request = options => {
+            assert.notEqual(options.method, 'POST');
+            return $.Deferred().resolve({ facturas: [{ id: 1, numero: '1', estado: 'Anulada', revertir_url: '/revertir' }], paginacion: { ultima_pagina: 1 } }).promise();
+        };
+        dom.window.Swal.fire = async options => {
+            assert.equal(options.confirmButtonText, 'Sí, revertir anulación');
+            return { isConfirmed: false };
+        };
+        dom.window.eval(readFileSync('public/assets/parqueo/js/facturas.js', 'utf8'));
+        await new Promise(resolve => setTimeout(resolve, 30));
+        $('[data-revertir-factura]').trigger('click');
+        await new Promise(resolve => setTimeout(resolve, 30));
+        assert.equal($('[data-revertir-factura]').prop('disabled'), false);
+    } finally { dom.window.close(); }
+});
+
 test('jQuery AJAX login sends CSRF, handles validation, and keeps password controls', async () => {
     const { dom, $ } = await browser();
     try {

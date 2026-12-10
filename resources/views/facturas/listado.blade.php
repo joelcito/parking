@@ -20,7 +20,7 @@
                 @include('partials.icon', ['name' => 'receipt'])
             </div>
             <div class="stat-value">
-                {{ $resumenFacturas['cantidad'] }}
+                <span id="invoice-summary-count">{{ $resumenFacturas['cantidad'] }}</span>
             </div>
             <div class="stat-note">Facturas registradas</div>
         </div>
@@ -31,7 +31,7 @@
                 @include('partials.icon', ['name' => 'wallet'])
             </div>
             <div class="stat-value">
-                Bs {{ number_format($resumenFacturas['total'], 2, ',', '.') }}
+                <span id="invoice-summary-total">Bs {{ number_format($resumenFacturas['total'], 2, ',', '.') }}</span>
             </div>
             <div class="stat-note">Facturas pagadas</div>
         </div>
@@ -77,7 +77,7 @@
         </div>
 
         <div class="table-wrap">
-            <table id="invoices-table">
+            <table id="invoices-table" data-motivos-url="{{ route('facturas.motivos') }}">
                 <thead>
                     <tr>
                         <th>N.º FACTURA</th>
@@ -86,7 +86,7 @@
                         <th>FECHA Y HORA</th>
                         <th>MÉTODO DE PAGO</th>
                         <th>TOTAL</th>
-                        <th>ESTADO</th>
+                        <th>ESTADO FISCAL</th>
                         <th>ACCIÓN</th>
                     </tr>
                 </thead>
@@ -96,6 +96,7 @@
                         <tr>
                             <td class="plate">
                                 {{ $factura->numero ?? 'Pendiente' }}
+                                @if ($factura->version)<span class="badge">{{ $factura->version }}</span>@endif
                             </td>
 
                             <td>
@@ -119,18 +120,24 @@
                             </td>
 
                             <td>
-                                <span class="badge {{ $factura->estado === 'pagada' ? 'success' : 'warning' }}">
-                                    {{ ucfirst($factura->estado) }}
+                                <span class="badge {{ $factura->estadoFiscal() === 'Vigente' ? 'success' : ($factura->estadoFiscal() === 'Anulada' ? 'red' : 'warning') }}">
+                                    {{ $factura->estadoFiscal() }}
                                 </span>
                             </td>
 
                             <td>
-                                <button
-                                    class="text-button"
-                                    data-invoice="{{ $factura->id }}"
-                                >
-                                    Ver factura
-                                </button>
+                                <div class="invoice-actions">
+                                    <a class="button invoice-action" href="{{ route('facturas.imprimir', [$factura->id, 'carta']) }}" target="_blank" rel="noopener" title="Imprimir en formato carta" aria-label="Imprimir en formato carta"><i class="fas fa-file-alt" aria-hidden="true"></i></a>
+                                    <a class="button invoice-action" href="{{ route('facturas.imprimir', [$factura->id, 'rollo']) }}" target="_blank" rel="noopener" title="Imprimir en formato rollo" aria-label="Imprimir en formato rollo"><i class="fas fa-receipt" aria-hidden="true"></i></a>
+                                    @if ($factura->xml_fiscal)
+                                        <a class="button invoice-action" href="{{ route('facturas.verificar', $factura->id) }}" target="_blank" rel="noopener" title="Ver factura en SIAT" aria-label="Ver factura en SIAT"><i class="fas fa-external-link-alt" aria-hidden="true"></i></a>
+                                    @endif
+                                    @if ($factura->puedeAnular())
+                                        <button class="button invoice-action danger" type="button" data-anular-factura="{{ route('facturas.anular', $factura->id) }}" data-numero="{{ $factura->numero }}" title="Anular factura" aria-label="Anular factura"><i class="fas fa-ban" aria-hidden="true"></i></button>
+                                    @elseif ($factura->puedeRevertirAnulacion())
+                                        <button class="button invoice-action" type="button" data-revertir-factura="{{ route('facturas.revertir', $factura->id) }}" data-numero="{{ $factura->numero }}" title="Revertir anulación" aria-label="Revertir anulación"><i class="fas fa-undo" aria-hidden="true"></i></button>
+                                    @endif
+                                </div>
                             </td>
                         </tr>
                     @empty

@@ -70,6 +70,11 @@
                 <strong id="charge-surcharge">Bs 0,00</strong>
             </div>
 
+            <div class="receipt-line" id="charge-iva-line" hidden>
+                <span>IVA (13%)</span>
+                <strong id="charge-iva">Bs 0,00</strong>
+            </div>
+
             <div class="receipt-total">
                 <span>Total a pagar</span>
                 <span id="charge-total">Bs 0,00</span>
@@ -109,7 +114,7 @@
                 </div>
                 <div class="charge-billing-field">
                     <label for="client">Nombre o razón social</label>
-                    <input id="client" name="razon_social_cliente" class="input" placeholder="Consumidor final">
+                    <input id="client" name="razon_social_cliente" class="input" placeholder="Consumidor final" required maxlength="255">
                 </div>
                 <div class="charge-billing-field">
                     <label for="charge-emission">Tipo de facturación</label>
@@ -121,15 +126,15 @@
                 <div class="charge-billing-field">
                     <label for="payment">Método de pago</label>
                     <select class="js-select2" id="payment" name="metodo_pago" required>
-                        <option value="">Seleccione un método</option>
-                        <option value="efectivo">Efectivo</option>
-                        <option value="tarjeta">Tarjeta</option>
-                        <option value="transferencia">Transferencia</option>
-                        <option value="pago_movil">Pago móvil</option>
+                        <option value="">Cargando métodos de pago SIAT…</option>
                     </select>
                 </div>
             </div>
             <div class="charge-billing-extras">
+                <div id="charge-card-section" hidden>
+                    <label for="charge-card-number">Tarjeta enmascarada (primeros 4 dígitos + 8 ceros + últimos 4 dígitos)</label>
+                    <input id="charge-card-number" name="numero_tarjeta" class="input" inputmode="numeric" pattern="[0-9]{4}0{8}[0-9]{4}" maxlength="16" placeholder="1234000000005678" disabled>
+                </div>
             <button type="button" class="text-button" id="charge-verify-nit" hidden>Verificar NIT</button>
             <div id="charge-nit-status" role="status" aria-live="polite"></div>
 
@@ -166,7 +171,7 @@
                     <input type="number" id="charge-cafc-number" name="numero_factura_cafc" class="input" min="1" step="1" disabled>
                 </div>
                 </div>
-                <p class="notice">La emisión fiscal fuera de línea está pendiente de integración.</p>
+                <p class="notice">La factura se generará fuera de línea y quedará pendiente de envío a SIAT mediante un evento significativo.</p>
             </fieldset>
 
             </div>

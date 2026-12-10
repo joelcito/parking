@@ -2,18 +2,23 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AsignacionEspacio;
 use App\Models\ConfiguracionParqueo;
+use App\Models\Cufd;
+use App\Models\Cuis;
 use App\Models\Recepcion;
 use App\Models\SiatTipoDocumentoIdentidad;
 use App\Models\SiatTipoMetodoPago;
 use App\Models\SiatTipoMoneda;
 use App\Models\UrlApiServicioSiat;
+use App\Services\EmisionFacturaService;
 use App\Services\FacturaService;
 use App\Services\RecepcionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class CobroController extends Controller
 {
@@ -74,6 +79,7 @@ class CobroController extends Controller
         $datos = $request->validate([
             'ticket_perdido' => ['nullable', 'boolean'],
             'descuento' => ['nullable', 'numeric', 'min:0'],
+            'tipo_facturacion' => ['nullable', 'in:online,offline'],
         ]);
 
         if ($recepcion->estado !== 'activo') {
@@ -110,7 +116,13 @@ class CobroController extends Controller
             //     $sucursal
             // );
 
+            $offline = $request->input('tipo_facturacion') === 'offline';
             $cuis = $puntoVenta?->cuisVigente();
+            if ($offline && ! $cuis && $puntoVenta && $sucursal) {
+                $cufdAnterior = Cufd::where('sucursal_id', $sucursal->id)->where('punto_venta_id', $puntoVenta->id)
+                    ->where('codigo_ambiente', config('control.AMBIENTE'))->where('version', config('control.VERSION'))->latest('id')->first();
+                $cuis = $cufdAnterior ? Cuis::find($cufdAnterior->cuis_id) : null;
+            }
 
             if (! $cuis) {
                 return response()->json([
@@ -131,21 +143,24 @@ class CobroController extends Controller
 
             $configuracion = ConfiguracionParqueo::find(config('control.CONFIGURACION_PARQUEO'));
 
-            $url1 = $UrlSincronizacion->url_servicio;
-            $header = $configuracion->api_token;
+            $url1 = $UrlSincronizacion?->url_servicio;
+            $header = $configuracion?->api_token;
+            if (! $offline && (! $url1 || ! $header)) {
+                throw new \RuntimeException('Complete la URL y el token de SIAT antes de emitir en línea.');
+            }
 
             // Instancia del controlador SIAT
             $siat = app(SiatController::class);
 
             // Verificar comunicación con Impuestos Nacionales
-            $verificacionSiat = json_decode(
+            $verificacionSiat = $offline ? null : json_decode(
                 $siat->verificarComunicacion(
                     $url1,
                     $header
                 )
             );
 
-            $cufd = $siat->verificarConeccion(
+            $cufd = $offline ? ['estado' => false, 'cufd' => null] : $siat->verificarConeccion(
                 $sucursal->id,
                 $cuis->id,
                 $puntoVenta->id,
@@ -169,6 +184,7 @@ class CobroController extends Controller
                     'ticket_perdido' => $resultado['ticket_perdido'],
                     'multa' => $resultado['multa'],
                     'monto_total' => $resultado['monto_total'],
+                    'iva' => $resultado['iva'],
                     'cobro' => $resultado['cobro'],
                     'facturacion' => [
                         'verificacionSiat' => $verificacionSiat,
@@ -177,6 +193,9 @@ class CobroController extends Controller
                         'tipoDocumento' => $tipoDocumento,
                         'tipoMetodoPago' => $tipoMetodoPago,
                         'tipoMonedas' => $tipoMonedas,
+                        'cufdsOffline' => Cufd::where('sucursal_id', $sucursal->id)->where('punto_venta_id', $puntoVenta->id)
+                            ->where('codigo_ambiente', config('control.AMBIENTE'))->where('version', config('control.VERSION'))
+                            ->latest('id')->limit(60)->get(['id', 'codigo_control', 'fecha_vigencia']),
                     ],
                 ],
             ]);
@@ -192,33 +211,51 @@ class CobroController extends Controller
         Request $request,
         Recepcion $recepcion,
         FacturaService $facturaService,
-        RecepcionService $recepcionService
+        RecepcionService $recepcionService,
+        EmisionFacturaService $emisionService
     ): JsonResponse {
 
-        dd(
-            $request,
-            $recepcion,
-            $facturaService,
-            $recepcionService
-        );
-
+        $metodoPago = SiatTipoMetodoPago::where('tipo_clasificador', $request->input('metodo_pago'))->first();
+        $requiereTarjeta = $metodoPago && stripos($metodoPago->descripcion, 'TARJETA') !== false;
         $datos = $request->validate([
             'ticket_perdido' => ['required', 'boolean'],
             'descuento' => ['nullable', 'numeric', 'min:0'],
             'metodo_pago' => [
                 'required',
-                'in:efectivo,tarjeta,transferencia,pago_movil',
+                'integer',
+                Rule::exists('siat_tipo_metodo_pagos', 'tipo_clasificador')->whereNull('deleted_at'),
             ],
-            'nit_cliente' => ['nullable', 'string', 'max:30'],
-            'razon_social_cliente' => ['nullable', 'string', 'max:255'],
+            'nit_cliente' => ['required', 'string', 'max:30', 'regex:/^[a-zA-Z0-9]+$/'],
+            'razon_social_cliente' => ['required', 'string', 'max:255'],
+            'tipo_documento' => ['required', 'integer', 'exists:siat_tipo_documento_identidades,tipo_clasificador'],
+            'tipo_moneda' => ['required', 'integer', 'in:1'],
+            'tipo_facturacion' => ['required', 'in:online,offline'],
+            'complemento' => ['nullable', 'string', 'max:10'],
+            'excepcion' => ['required', 'boolean'],
+            'numero_tarjeta' => ['nullable', Rule::requiredIf($requiereTarjeta), 'regex:/^[0-9]{4}0{8}[0-9]{4}$/'],
+            'fecha_emision_offLine' => ['nullable', 'required_if:tipo_facturacion,offline', 'date_format:Y-m-d'],
+            'hora_emision_offLine' => ['nullable', 'required_if:tipo_facturacion,offline', 'date_format:H:i'],
+            'cufd_offLine' => ['nullable', 'required_if:tipo_facturacion,offline', 'integer', 'exists:cufds,id'],
+            'uso_cafc' => ['nullable', 'in:No,Si'],
+            'numero_factura_cafc' => ['nullable', 'required_if:uso_cafc,Si', 'integer', 'min:1', 'max:9999999999'],
         ]);
+        if ((int) $datos['tipo_documento'] !== 5) {
+            $datos['excepcion'] = false;
+        }
+        if ((int) $datos['tipo_documento'] !== 1) {
+            $datos['complemento'] = null;
+        }
+        if (! $requiereTarjeta) {
+            $datos['numero_tarjeta'] = null;
+        }
 
         try {
             $factura = DB::transaction(function () use (
                 $recepcion,
                 $datos,
                 $facturaService,
-                $recepcionService
+                $recepcionService,
+                $emisionService
             ) {
                 $recepcionActual = Recepcion::lockForUpdate()
                     ->findOrFail($recepcion->id);
@@ -242,6 +279,20 @@ class CobroController extends Controller
 
                 $usuarioId = (int) auth()->id();
 
+                ConfiguracionParqueo::query()->lockForUpdate()->findOrFail(config('control.CONFIGURACION_PARQUEO'));
+                if ($recepcionActual->factura()->exists()) {
+                    throw new \RuntimeException('Esta recepción ya tiene una factura.');
+                }
+                $asignacion = AsignacionEspacio::where('auto_id', $recepcionActual->auto_id)
+                    ->where('espacio_id', $recepcionActual->espacio_id)->where('estado', true)
+                    ->whereNull('fecha_fin')->lockForUpdate()->first();
+                if (! $asignacion || ! $recepcionActual->espacio) {
+                    throw new \RuntimeException('La recepción no tiene una asignación de espacio activa.');
+                }
+                $emision = $emisionService->emitir($recepcionActual, $datos,
+                    fn (): array => $facturaService->calcularMontoACobrar($recepcionActual, (bool) $datos['ticket_perdido'], (float) ($datos['descuento'] ?? 0)));
+                $datos = $emision['datos'];
+
                 $recepcionService->registrarSalida(
                     $recepcionActual,
                     $usuarioId,
@@ -252,7 +303,8 @@ class CobroController extends Controller
                     $recepcionActual,
                     (bool) $datos['ticket_perdido'],
                     (float) ($datos['descuento'] ?? 0),
-                    $datos['metodo_pago']
+                    (string) $datos['metodo_pago'],
+                    $emision['calculo']
                 );
 
                 return $facturaService->generarFacturaDelCobro(
@@ -261,6 +313,7 @@ class CobroController extends Controller
                     [
                         'nit_cliente' => $datos['nit_cliente'] ?? null,
                         'razon_social_cliente' => $datos['razon_social_cliente'] ?? null,
+                        'emision' => $emision,
                     ],
                     $usuarioId
                 );
@@ -268,7 +321,9 @@ class CobroController extends Controller
 
             return response()->json([
                 'success' => true,
-                'message' => 'Pago registrado y factura generada correctamente.',
+                'message' => $factura->estado_siat === 'pendiente_envio'
+                    ? 'Cobro registrado. Factura fuera de línea generada, pendiente de envío a SIAT.'
+                    : 'Factura aceptada por SIAT y cobro registrado correctamente.',
                 'data' => [
                     'factura_id' => $factura->id,
                     'numero' => $factura->numero,
@@ -276,6 +331,11 @@ class CobroController extends Controller
                     'monto_total' => $factura->monto_total,
                     'metodo_pago' => $factura->metodo_pago,
                     'estado' => $factura->estado,
+                    'estado_siat' => $factura->estado_siat,
+                    'numero_fiscal' => $factura->numero_fiscal,
+                    'cuf' => $factura->cuf,
+                    'impresion_rollo' => route('facturas.imprimir', [$factura->id, 'rollo']),
+                    'impresion_carta' => route('facturas.imprimir', [$factura->id, 'carta']),
                 ],
             ]);
 

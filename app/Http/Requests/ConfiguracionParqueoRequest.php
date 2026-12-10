@@ -15,6 +15,16 @@ class ConfiguracionParqueoRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'actividad_economica_siat' => ['nullable', 'required_with:producto_siat', 'string', 'max:20',
+                Rule::exists('depende_actividades', 'codigo_caeb')->whereNull('deleted_at')
+                    ->where('sucursal_id', $this->user()->sucursal_id)->where('punto_venta_id', $this->user()->punto_venta_id)
+                    ->where('codigo_ambiente', config('control.AMBIENTE'))],
+            'producto_siat' => ['nullable', 'required_with:actividad_economica_siat', 'string', 'max:30',
+                Rule::exists('producto_servicios', 'codigo_producto')->whereNull('deleted_at')
+                    ->where('codigo_actividad', $this->input('actividad_economica_siat'))
+                    ->where('sucursal_id', $this->user()->sucursal_id)->where('punto_venta_id', $this->user()->punto_venta_id)
+                    ->where('codigo_ambiente', config('control.AMBIENTE'))],
+            'unidad_medida_siat' => ['required_with:producto_siat', 'nullable', 'integer', Rule::exists('siat_unidad_medidas', 'codigo_clasificador')->whereNull('deleted_at')],
             'nombre_comercial' => [
                 'required',
                 'string',

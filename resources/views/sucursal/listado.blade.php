@@ -59,6 +59,25 @@
         </form>
     </template>
 
+    <template id="demo-catalogo-punto-venta">
+        <div class="modal-header">
+            <h2 id="catalogo-punto-titulo">Catálogo SIAT</h2>
+            <button class="close" type="button" data-action="close" aria-label="Cerrar">×</button>
+        </div>
+        <div class="modal-body" id="catalogo-punto-panel">
+            <div class="notice" id="catalogo-punto-contexto"></div>
+            <div class="heading-actions" style="justify-content: space-between; margin-bottom: 1rem;">
+                <button class="button" type="button" id="catalogo-punto-volver">← Puntos de venta</button>
+                <button class="button primary" type="button" id="catalogo-punto-sincronizar">
+                    @include('partials.icon', ['name' => 'refresh'])
+                    <span>Sincronizar</span>
+                </button>
+            </div>
+            <p id="catalogo-punto-estado" role="status" aria-live="polite"></p>
+            <div id="catalogo-punto-listado"></div>
+        </div>
+    </template>
+
     <template id="demo-puntos-venta">
         <div class="modal-header">
             <h2>Puntos de venta</h2>
@@ -406,11 +425,67 @@
         }
 
         function actividadesEconomicas(punto){
-
+            abrirCatalogoPuntoVenta(punto, 'actividades');
         }
 
         function productosServicios(punto){
+            abrirCatalogoPuntoVenta(punto, 'productos');
+        }
 
+        function abrirCatalogoPuntoVenta(punto, catalogo) {
+            const sucursal = $('#btn-sincronizar-puntos').attr('data-sucursal');
+            const tablaAnterior = $('#listado-puntos-venta table[data-datatable]')[0];
+            if (tablaAnterior && $.fn.dataTable.isDataTable(tablaAnterior)) {
+                $(tablaAnterior).DataTable().destroy();
+            }
+            const $contenido = Parqueo.openModal('catalogo-punto-venta');
+            const $panel = $contenido.find('#catalogo-punto-panel');
+            const $boton = $panel.find('#catalogo-punto-sincronizar');
+            const $estado = $panel.find('#catalogo-punto-estado');
+            const $listado = $panel.find('#catalogo-punto-listado');
+            const titulo = catalogo === 'actividades' ? 'Actividades económicas' : 'Productos y servicios SIAT';
+            $contenido.find('.modal-header h2').text(titulo);
+            $boton.find('span').text(catalogo === 'actividades' ? 'Sincronizar actividades económicas' : 'Sincronizar productos y servicios');
+            $panel.find('#catalogo-punto-volver').on('click', function () {
+                destruirTabla();
+                modalPuntoVentas(sucursal);
+            });
+
+            function destruirTabla() {
+                const tabla = $listado.find('table[data-datatable]')[0];
+                if (tabla && $.fn.dataTable.isDataTable(tabla)) {
+                    $(tabla).DataTable().destroy();
+                }
+            }
+
+            function cargarCatalogo(sincronizar = false) {
+                $boton.prop('disabled', true);
+                $estado.text(sincronizar ? 'Sincronizando con SIAT…' : 'Cargando listado…');
+                const plantilla = sincronizar
+                    ? @json(route('sucursal.catalogos.sincronizar', ['puntoVenta' => '__PUNTO__', 'catalogo' => '__CATALOGO__']))
+                    : @json(route('sucursal.catalogos.listado', ['puntoVenta' => '__PUNTO__', 'catalogo' => '__CATALOGO__']));
+                Parqueo.request({
+                    url: plantilla.replace('__PUNTO__', encodeURIComponent(punto)).replace('__CATALOGO__', catalogo),
+                    method: sincronizar ? 'POST' : 'GET'
+                }).done(function (respuesta) {
+                    if (!document.body.contains($panel[0])) return;
+                    destruirTabla();
+                    $listado.html(respuesta.listado);
+                    $panel.find('#catalogo-punto-contexto').text('Punto de venta: ' + respuesta.punto);
+                    Parqueo.initWidgets($listado);
+                    $estado.text(sincronizar ? 'Sincronización completada. Listado actualizado.' : '');
+                }).fail(function (xhr) {
+                    if (!document.body.contains($panel[0])) return;
+                    $estado.text(xhr.responseJSON?.message || 'No se pudo cargar el catálogo. Intenta nuevamente.');
+                    Parqueo.notify($estado.text(), 'error');
+                }).always(function () {
+                    $boton.prop('disabled', false);
+                });
+            }
+
+            $boton.on('click', function () { cargarCatalogo(true); });
+            $contenido.closest('.modal').one('hide.bs.modal', destruirTabla);
+            cargarCatalogo();
         }
 
         function sincronizarPuntoVenta(sucursal){

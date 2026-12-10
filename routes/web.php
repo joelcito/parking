@@ -2,10 +2,13 @@
 
 use App\Http\Controllers\AsignacionEspacioController;
 use App\Http\Controllers\AutoController;
+use App\Http\Controllers\CatalogoPuntoVentaController;
 use App\Http\Controllers\CobroController;
 use App\Http\Controllers\ConfiguracionCobroController;
 use App\Http\Controllers\ConfiguracionParqueoController;
 use App\Http\Controllers\EspacioController;
+use App\Http\Controllers\EstadoFacturaController;
+use App\Http\Controllers\ImpresionFacturaController;
 use App\Http\Controllers\ParkingController;
 use App\Http\Controllers\PersonaController;
 use App\Http\Controllers\PisoController;
@@ -26,6 +29,12 @@ Auth::routes([
 ]);
 
 Route::middleware('auth')->group(function (): void {
+    Route::get('/parqueo/facturas/motivos-anulacion', [EstadoFacturaController::class, 'motivos'])->name('facturas.motivos');
+    Route::post('/parqueo/facturas/{factura}/anular', [EstadoFacturaController::class, 'anular'])->name('facturas.anular');
+    Route::post('/parqueo/facturas/{factura}/revertir', [EstadoFacturaController::class, 'revertir'])->name('facturas.revertir');
+    Route::get('/parqueo/facturas/{factura}/verificar', [ImpresionFacturaController::class, 'verificar'])->name('facturas.verificar');
+    Route::get('/parqueo/facturas/{factura}/imprimir/{formato}', [ImpresionFacturaController::class, 'mostrar'])
+        ->whereIn('formato', ['carta', 'rollo'])->name('facturas.imprimir');
 
     Route::redirect('/', '/parqueo/recepcion');
     Route::redirect('/home', '/parqueo/recepcion')->name('home');
@@ -68,6 +77,8 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/parqueo/{module?}', [ParkingController::class, 'index'])->name('parking.index');
 
     Route::prefix('sucursal')->middleware('permiso:gestionar_configuracion')->group(function (): void {
+        Route::get('/puntos-venta/{puntoVenta}/catalogos/{catalogo}', [CatalogoPuntoVentaController::class, 'listado'])->name('sucursal.catalogos.listado');
+        Route::post('/puntos-venta/{puntoVenta}/catalogos/{catalogo}/sincronizar', [CatalogoPuntoVentaController::class, 'sincronizar'])->name('sucursal.catalogos.sincronizar');
         Route::get('/listado', [SucursalController::class, 'listado'])->name('sucursal.listado');
         Route::post('/guardar', [SucursalController::class, 'guardar'])->name('sucursal.guardar');
         Route::post('/ajaxListado', [SucursalController::class, 'ajaxListado'])->name('sucursal.ajaxListado');

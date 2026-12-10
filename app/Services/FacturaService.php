@@ -210,13 +210,16 @@ class FacturaService
             ? (float) $configuracion->recargo_ticket_extraviado
             : 0;
 
-        $montoTotal = round($subtotal - $descuento + $multa, 2);
+        $neto = round($subtotal - $descuento + $multa, 2);
+        $iva = strtoupper((string) config('control.VERSION')) === 'V3' ? round($neto * 0.13, 2) : 0.0;
+        $montoTotal = round($neto + $iva, 2);
 
         return [
             'subtotal' => $subtotal,
             'descuento' => $descuento,
             'multa' => $multa,
             'monto_total' => $montoTotal,
+            'iva' => $iva,
             'ticket_perdido' => $ticketPerdido,
             'minutos_estancia' => $minutos,
             'cobro' => $cobro,
@@ -227,13 +230,15 @@ class FacturaService
         Recepcion $recepcion,
         bool $ticketPerdido = false,
         float $descuento = 0,
-        ?string $metodoPago = null
+        ?string $metodoPago = null,
+        ?array $calculoFiscal = null
     ): array {
         return DB::transaction(function () use (
             $recepcion,
             $ticketPerdido,
             $descuento,
-            $metodoPago
+            $metodoPago,
+            $calculoFiscal
         ) {
             $recepcionActual = Recepcion::lockForUpdate()
                 ->find($recepcion->id);
@@ -254,7 +259,7 @@ class FacturaService
                 );
             }
 
-            $resultado = $this->calcularMontoACobrar(
+            $resultado = $calculoFiscal ?? $this->calcularMontoACobrar(
                 $recepcionActual,
                 $ticketPerdido,
                 $descuento
@@ -360,7 +365,7 @@ class FacturaService
             }
 
             // Recalcular los importes utilizando la configuración vigente.
-            $resultado = $this->calcularMontoACobrar(
+            $resultado = $datosFactura['emision']['calculo'] ?? $this->calcularMontoACobrar(
                 $recepcionActual,
                 $datoCobro['ticket_perdido'],
                 (float) $datoCobro['descuento']
@@ -401,7 +406,7 @@ class FacturaService
 
             $cobro = $resultado['cobro'];
 
-            $tarifaRestante = $cobro['tarifa_restante'];
+            $tarifaRestante = $cobro['tarifa_restante'] ? (object) $cobro['tarifa_restante'] : null;
 
             $descripcionTarifa = $datosFactura['descripcion_tarifa']
                 ?? null;
@@ -451,7 +456,45 @@ class FacturaService
                 'usuario_creador_id' => $usuarioCreadorId,
             ];
 
-            return Factura::create($facturaData);
+            $emision = $datosFactura['emision'] ?? null;
+            if ($emision) {
+                $fiscal = $emision['datos'];
+                $facturaData = array_merge($facturaData, [
+                    'numero' => (string) $emision['numero'],
+                    'numero_fiscal' => $emision['numero'],
+                    'version' => $emision['version'],
+                    'sucursal_id' => $emision['sucursal_id'],
+                    'punto_venta_id' => $emision['punto_venta_id'],
+                    'codigo_ambiente' => $emision['ambiente'],
+                    'cufd_id' => $emision['cufd_id'], 'cuf' => $emision['cuf'],
+                    'tipo_documento' => $fiscal['tipo_documento'], 'tipo_moneda' => $fiscal['tipo_moneda'],
+                    'codigo_metodo_pago' => $emision['cabecera']['codigoMetodoPago'],
+                    'metodo_pago' => $emision['metodo_pago_descripcion'] ?? $datoCobro['metodo_pago'],
+                    'complemento' => $emision['cabecera']['complemento'],
+                    'excepcion' => (bool) ($fiscal['excepcion'] ?? false),
+                    'tipo_facturacion' => $fiscal['tipo_facturacion'],
+                    'estado_siat' => $emision['estado'],
+                    'codigo_recepcion' => $emision['respuesta']['resultado']['RespuestaServicioFacturacion']['codigoRecepcion'] ?? null,
+                    'xml_fiscal' => $emision['xml'], 'respuesta_siat' => $emision['respuesta'],
+                    'iva' => $emision['calculo']['iva'], 'cafc' => $emision['cafc'],
+                    'fecha_emision' => Carbon::parse($emision['cabecera']['fechaEmision']),
+                ]);
+            }
+            $factura = Factura::create($facturaData);
+            foreach ($emision['detalles'] ?? [] as $detalle) {
+                DB::table('factura_detalles')->insert([
+                    'factura_id' => $factura->id,
+                    'actividad_economica' => $detalle['actividadEconomica'],
+                    'codigo_producto_sin' => $detalle['codigoProductoSin'],
+                    'codigo_producto' => $detalle['codigoProducto'], 'descripcion' => $detalle['descripcion'],
+                    'cantidad' => $detalle['cantidad'], 'unidad_medida' => $detalle['unidadMedida'],
+                    'precio_unitario' => $detalle['precioUnitario'] ?? $detalle['precioNetoUnitario'],
+                    'descuento' => $detalle['montoDescuento'], 'subtotal' => $detalle['subTotal'],
+                    'created_at' => now(), 'updated_at' => now(),
+                ]);
+            }
+
+            return $factura;
         });
     }
 

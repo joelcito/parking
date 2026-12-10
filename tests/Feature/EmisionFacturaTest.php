@@ -1,0 +1,525 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Http\Controllers\ConfiguracionParqueoController;
+use App\Http\Controllers\SiatController;
+use App\Http\Requests\ConfiguracionParqueoRequest;
+use App\Models\Factura;
+use App\Models\Recepcion;
+use App\Models\SiatMotivoAnulacion;
+use App\Models\SiatTipoDocumentoIdentidad;
+use App\Models\SiatTipoMetodoPago;
+use App\Models\SiatUnidadMedida;
+use App\Models\Usuario;
+use App\Services\FacturaOfflineService;
+use App\Services\FacturaService;
+use App\Services\ImpresionFacturaService;
+use App\Services\RecepcionService;
+use App\Services\SiatFacturacionService;
+use App\Services\TarifarioService;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Validator;
+use Mockery;
+use Tests\TestCase;
+
+class EmisionFacturaTest extends TestCase
+{
+    private Recepcion $recepcion;
+
+    private SiatFacturacionService $transporte;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->travelTo(now()->setDate(2026, 12, 10)->setTime(12, 0));
+        Storage::fake('local');
+        $this->assertSame('sqlite', DB::connection()->getDriverName());
+        $this->assertSame(':memory:', DB::connection()->getDatabaseName());
+        $this->assertSame('sqlite', DB::connection()->getDriverName());
+        $this->assertSame(':memory:', DB::connection()->getDatabaseName());
+        DB::connection()->getPdo()->sqliteCreateFunction('IF', fn ($condicion, $verdadero, $falso) => $condicion ? $verdadero : $falso, 3, \PDO::SQLITE_DETERMINISTIC);
+        Schema::disableForeignKeyConstraints();
+        Schema::dropAllTables();
+        Schema::create('tarifarios', function (Blueprint $table): void {
+            $table->id();
+            $table->string('tipo_vehiculo');
+            $table->integer('desde_minutos');
+            $table->integer('hasta_minutos');
+            $table->unsignedBigInteger('usuario_creador_id')->nullable();
+            $table->unsignedBigInteger('usuario_modificador_id')->nullable();
+            $table->unsignedBigInteger('usuario_eliminador_id')->nullable();
+            $table->decimal('precio', 10, 2);
+            $table->boolean('estado')->default(true);
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        foreach (glob(database_path('migrations/*.php')) as $archivo) {
+            if (str_contains($archivo, 'create_tarifarios_table') || str_contains($archivo, 'modificar_estado_enum')) {
+                continue;
+            }
+            (require $archivo)->up();
+        }
+        Schema::enableForeignKeyConstraints();
+        config(['control.VERSION' => 'V2', 'control.MODALIDAD' => 2, 'control.AMBIENTE' => 2, 'control.CONFIGURACION_PARQUEO' => 1]);
+        DB::table('roles')->insert(['id' => 1, 'nombre' => 'Operador']);
+        DB::table('sucursales')->insert(['id' => 1, 'codigo_sucursal' => '0', 'municipio' => 'La Paz']);
+        DB::table('punto_ventas')->insert(['id' => 1, 'sucursal_id' => 1, 'codigoPuntoVenta' => '0']);
+        DB::table('usuarios')->insert(['id' => 1, 'rol_id' => 1, 'sucursal_id' => 1, 'punto_venta_id' => 1, 'nombres' => 'Operador', 'email' => 'operador@example.test', 'password' => 'test']);
+        $this->actingAs(Usuario::findOrFail(1));
+        SiatTipoDocumentoIdentidad::factory()->create(['tipo_clasificador' => '1']);
+        SiatTipoMetodoPago::factory()->create(['tipo_clasificador' => '1', 'descripcion' => 'EFECTIVO']);
+        DB::table('configuracion_parqueos')->insert(['id' => 1, 'nombre_comercial' => 'Parqueo', 'nit' => '123456789', 'razon_social' => 'Parqueo & Hijos', 'codigo_sistema' => 'SISTEMA', 'api_token' => 'test', 'actividad_economica_siat' => '522000', 'producto_siat' => '67110', 'unidad_medida_siat' => 58, 'leyenda_siat' => 'Leyenda de prueba', 'codigo_cafc' => 'CAFC-PRUEBA']);
+        DB::table('cuis')->insert(['id' => 1, 'sucursal_id' => 1, 'punto_venta_id' => 1, 'codigo' => 'CUIS', 'version' => 'V2', 'codigo_ambiente' => 2, 'fechaVigencia' => now()->addYear()]);
+        DB::table('cufds')->insert(['id' => 1, 'sucursal_id' => 1, 'punto_venta_id' => 1, 'cuis_id' => 1, 'version' => 'V2', 'codigo_ambiente' => 2, 'codigo' => 'CUFD', 'codigo_control' => 'AABB', 'codigo_interno' => 'INTERNO', 'direccion' => 'Calle 1', 'fecha_vigencia' => now()->addDay(), 'created_at' => now()->subHour()]);
+        DB::table('producto_servicios')->insert(['sucursal_id' => 1, 'punto_venta_id' => 1, 'codigo_ambiente' => 2, 'codigo_actividad' => '522000', 'codigo_producto' => '67110']);
+        DB::table('url_apis_servicios_siat')->insert(['nombre' => 'url_servicio_facturacion_compra_venta', 'ambiente' => 2, 'modalidad' => 2, 'version' => 'V2', 'url_servicio' => 'https://example.test/siat']);
+        DB::table('pisos')->insert(['id' => 1, 'nombre' => 'Planta baja', 'capacidad' => 1]);
+        DB::table('espacios')->insert(['id' => 1, 'piso_id' => 1, 'codigo' => 'A1', 'tipo' => 'vehiculo', 'estado' => 'ocupado']);
+        DB::table('autos')->insert(['id' => 1, 'placa' => 'ABC123', 'tipo' => 'vehiculo', 'categoria_parqueo' => 'cliente']);
+        DB::table('asignaciones_espacios')->insert(['auto_id' => 1, 'espacio_id' => 1, 'fecha_asignacion' => now()->subHour(), 'estado' => true]);
+        DB::table('configuraciones_cobro')->insert(['tipo_vehiculo' => 'vehiculo', 'tarifa_diaria' => 100, 'recargo_ticket_extraviado' => 10]);
+        DB::table('tarifarios')->insert(['tipo_vehiculo' => 'vehiculo', 'desde_minutos' => 0, 'hasta_minutos' => 1440, 'precio' => 100]);
+        $this->recepcion = Recepcion::create(['auto_id' => 1, 'espacio_id' => 1, 'usuario_recepcion_id' => 1, 'fecha_hora_ingreso' => now()->subHour(), 'estado' => 'activo']);
+        $this->transporte = Mockery::mock(SiatFacturacionService::class);
+        $this->app->instance(SiatFacturacionService::class, $this->transporte);
+    }
+
+    /** @return array<string, mixed> */
+    private function datos(): array
+    {
+        return ['ticket_perdido' => false, 'descuento' => 0, 'metodo_pago' => '1', 'nit_cliente' => '12345', 'razon_social_cliente' => 'Flores & Hijos', 'tipo_documento' => 1, 'tipo_moneda' => 1, 'tipo_facturacion' => 'online', 'excepcion' => false];
+    }
+
+    /** @return array<string, mixed> */
+    private function respuesta(int $estado, bool $transaccion = true): array
+    {
+        return ['estado' => 'success', 'resultado' => ['RespuestaServicioFacturacion' => ['codigoEstado' => $estado, 'transaccion' => $transaccion, 'codigoRecepcion' => 'RECEPCION']]];
+    }
+
+    public function test_rechazo_no_registra_cobro_ni_salida(): void
+    {
+        $this->transporte->shouldReceive('ejecutar')->once()->andReturnUsing(function (): array {
+            $this->assertDatabaseCount('facturas', 0);
+            $this->assertSame('activo', $this->recepcion->fresh()->estado);
+
+            return $this->respuesta(904, false);
+        });
+        $this->postJson('/parqueo/cobros/1/confirmar', $this->datos())->assertStatus(422);
+        $this->assertDatabaseCount('facturas', 0);
+        $this->assertDatabaseCount('factura_detalles', 0);
+        $this->assertDatabaseHas('recepciones', ['id' => 1, 'estado' => 'activo', 'fecha_hora_salida' => null]);
+        $this->assertDatabaseHas('espacios', ['id' => 1, 'estado' => 'ocupado']);
+        $this->assertDatabaseHas('asignaciones_espacios', ['auto_id' => 1, 'estado' => true, 'fecha_fin' => null]);
+    }
+
+    public function test_aceptacion_v2_guarda_detalles_despues_de_emitir(): void
+    {
+        $this->transporte->shouldReceive('ejecutar')->once()->withArgs(function ($metodo, $nombre, $solicitud, $version): bool {
+            $this->assertSame('recepcionFactura', $metodo);
+            $this->assertSame('V2', $version);
+            $this->assertSame(hash('sha256', $solicitud['archivo']), $solicitud['hashArchivo']);
+            $xml = gzdecode($solicitud['archivo']);
+            $this->assertStringContainsString('<montoTotal>100.00</montoTotal>', $xml);
+            $this->assertStringContainsString('Flores &amp; Hijos', $xml);
+            $this->assertStringNotContainsString('Signature', $xml);
+            $this->assertSame('activo', $this->recepcion->fresh()->estado);
+
+            return true;
+        })->andReturn($this->respuesta(908));
+        $this->postJson('/parqueo/cobros/1/confirmar', $this->datos())->assertOk()->assertJsonPath('data.estado_siat', 'aceptada');
+        $this->assertDatabaseCount('factura_detalles', 1);
+        $leyenda = (string) simplexml_load_string(Factura::firstOrFail()->xml_fiscal)->cabecera->leyenda;
+        $this->assertContains($leyenda, config('facturacion.leyendas'));
+        $this->assertDatabaseHas('facturas', ['numero' => '1', 'monto_total' => 100, 'numero_fiscal' => 1, 'version' => 'V2']);
+        $this->assertDatabaseHas('espacios', ['id' => 1, 'estado' => 'disponible']);
+        $this->postJson('/parqueo/cobros/1/confirmar', $this->datos())->assertStatus(422);
+        $this->assertDatabaseCount('facturas', 1);
+        $cuf = Factura::firstOrFail()->cuf;
+        $migracion = require database_path('migrations/2026_12_10_145947_corregir_numero_de_facturas.php');
+        $migracion->down();
+        $this->assertSame($cuf, Factura::firstOrFail()->numero);
+        $migracion->up();
+        $this->assertDatabaseHas('facturas', ['numero' => '1', 'numero_fiscal' => 1, 'cuf' => $cuf]);
+    }
+
+    public function test_v3_suma_iva_y_emite_sus_campos(): void
+    {
+        config(['control.VERSION' => 'V3']);
+        foreach (['cufds', 'cuis', 'url_apis_servicios_siat'] as $tabla) {
+            DB::table($tabla)->update(['version' => 'V3']);
+        }
+        $this->transporte->shouldReceive('ejecutar')->once()->withArgs(function ($metodo, $nombre, $solicitud, $version): bool {
+            $xml = gzdecode($solicitud['archivo']);
+            $this->assertSame('V3', $version);
+            foreach (['<iva>13.00</iva>', '<montoaPagar>113.00</montoaPagar>', '<precioNetoUnitario>100.00</precioNetoUnitario>', '<codigoInterno>INTERNO</codigoInterno>'] as $campo) {
+                $this->assertStringContainsString($campo, $xml);
+            }
+            $this->assertStringNotContainsString('<montoTotal>', $xml);
+
+            return true;
+        })->andReturn($this->respuesta(908));
+        $this->postJson('/parqueo/cobros/1/confirmar', $this->datos())->assertOk()->assertJsonPath('data.monto_total', '113.00');
+        $this->assertDatabaseHas('facturas', ['iva' => 13, 'version' => 'V3']);
+    }
+
+    public function test_timeout_no_modifica_la_base_y_reintento_consulta_mismo_cuf(): void
+    {
+        $this->transporte->shouldReceive('ejecutar')->once()->with('recepcionFactura', Mockery::any(), Mockery::any(), 'V2')->andThrow(new \RuntimeException('Timeout SIAT'));
+        $this->postJson('/parqueo/cobros/1/confirmar', $this->datos())->assertStatus(422);
+        $this->assertDatabaseCount('facturas', 0);
+        $this->assertSame('activo', $this->recepcion->fresh()->estado);
+        $respaldo = json_decode(Storage::disk('local')->get('emisiones/recepcion-1.json'), true);
+        $this->transporte->shouldReceive('ejecutar')->once()->withArgs(fn ($metodo, $nombre, $solicitud): bool => $metodo === 'verificacionEstadoFactura' && $solicitud['cuf'] === $respaldo['cuf'])->andReturn($this->respuesta(690));
+        $this->postJson('/parqueo/cobros/1/confirmar', $this->datos())->assertOk();
+        $this->assertDatabaseHas('facturas', ['cuf' => $respaldo['cuf']]);
+    }
+
+    public function test_offline_genera_sin_red_y_envia_paquete_sin_duplicarlo(): void
+    {
+        $datos = array_merge($this->datos(), ['tipo_facturacion' => 'offline', 'fecha_emision_offLine' => now('America/La_Paz')->format('Y-m-d'), 'hora_emision_offLine' => now('America/La_Paz')->subMinute()->format('H:i'), 'cufd_offLine' => 1, 'uso_cafc' => 'Si', 'numero_factura_cafc' => 55]);
+        $this->postJson('/parqueo/cobros/1/confirmar', $datos)->assertOk()->assertJsonPath('data.estado_siat', 'pendiente_envio');
+        $factura = Factura::firstOrFail();
+        $this->assertSame(55, (int) $factura->numero_fiscal);
+        $this->assertSame('55', $factura->numero);
+        $this->assertStringContainsString('<cafc>CAFC-PRUEBA</cafc>', $factura->xml_fiscal);
+        $this->transporte->shouldReceive('ejecutar')->once()->withArgs(function ($metodo, $nombre, $solicitud): bool {
+            if ($metodo !== 'recepcionPaqueteFactura') {
+                return false;
+            }
+            $this->assertSame(2, $solicitud['codigoEmision']);
+            $this->assertSame('EVENTO', $solicitud['codigoEvento']);
+            $this->assertSame(hash('sha256', $solicitud['archivo']), $solicitud['hashArchivo']);
+            $this->assertStringContainsString('facturaComputarizadaCompraVenta', gzdecode($solicitud['archivo']));
+
+            return true;
+        })->andReturn($this->respuesta(901));
+        $this->transporte->shouldReceive('ejecutar')->twice()->with('validacionRecepcionPaqueteFactura', Mockery::any(), Mockery::any(), 'V2')->andReturn($this->respuesta(901), $this->respuesta(908));
+        $servicio = app(FacturaOfflineService::class);
+        $this->assertSame('pendiente_validacion', $servicio->enviar($factura->id, 'EVENTO')->estado_siat);
+        $this->assertSame('aceptada', $servicio->enviar($factura->id, 'EVENTO')->estado_siat);
+        $this->assertSame('aceptada', $servicio->enviar($factura->id, 'EVENTO')->estado_siat);
+    }
+
+    public function test_cufd_otro_ambiente_se_rechaza_sin_escrituras(): void
+    {
+        DB::table('cufds')->update(['codigo_ambiente' => 1]);
+        $this->postJson('/parqueo/cobros/1/confirmar', $this->datos())->assertStatus(422);
+        $this->assertDatabaseCount('facturas', 0);
+        $this->assertSame('activo', $this->recepcion->fresh()->estado);
+    }
+
+    public function test_calculo_offline_no_necesita_conexion_siat(): void
+    {
+        $siat = Mockery::mock(SiatController::class);
+        $siat->shouldNotReceive('verificarComunicacion');
+        $siat->shouldNotReceive('verificarConeccion');
+        $this->app->instance(SiatController::class, $siat);
+        $this->getJson('/parqueo/cobros/1/calcular?tipo_facturacion=offline')->assertOk()
+            ->assertJsonPath('data.monto_total', 100)->assertJsonCount(1, 'data.facturacion.cufdsOffline');
+    }
+
+    public function test_error_local_despues_de_aceptacion_se_recupera_sin_reemitir(): void
+    {
+        $this->transporte->shouldReceive('ejecutar')->once()->andReturn($this->respuesta(908));
+        $servicio = Mockery::mock(FacturaService::class, [app(RecepcionService::class), app(TarifarioService::class)])->makePartial();
+        $servicio->shouldReceive('generarFacturaDelCobro')->once()->andThrow(new \RuntimeException('Fallo de persistencia'));
+        $this->app->instance(FacturaService::class, $servicio);
+        $this->postJson('/parqueo/cobros/1/confirmar', $this->datos())->assertStatus(422);
+        $this->assertDatabaseCount('facturas', 0);
+        $this->assertSame('activo', $this->recepcion->fresh()->estado);
+        $this->app->forgetInstance(FacturaService::class);
+        DB::table('tarifarios')->update(['estado' => false]);
+        $this->postJson('/parqueo/cobros/1/confirmar', $this->datos())->assertOk();
+        $this->assertDatabaseCount('facturas', 1);
+    }
+
+    public function test_nit_no_se_puede_omitir_desde_el_cliente(): void
+    {
+        SiatTipoDocumentoIdentidad::factory()->create(['tipo_clasificador' => '5']);
+        DB::table('url_apis_servicios_siat')->insert(['nombre' => 'url_facturacionCodigos', 'ambiente' => 2, 'modalidad' => 2, 'version' => 'V2', 'url_servicio' => 'https://example.test/codigos']);
+        $siat = Mockery::mock(SiatController::class);
+        $siat->shouldReceive('verificarNit')->once()->andReturn(json_encode(['estado' => 'success', 'resultado' => ['RespuestaVerificarNit' => ['transaccion' => false, 'mensajesList' => ['codigo' => 994]]]]));
+        $this->app->instance(SiatController::class, $siat);
+        $datos = array_merge($this->datos(), ['tipo_documento' => 5]);
+        $this->postJson('/parqueo/cobros/1/confirmar', $datos)->assertStatus(422);
+        $this->assertDatabaseCount('facturas', 0);
+        $this->assertSame('activo', $this->recepcion->fresh()->estado);
+    }
+
+    public function test_catalogos_de_homologacion_se_filtran_por_punto_de_venta(): void
+    {
+        DB::table('depende_actividades')->insert([
+            ['sucursal_id' => 1, 'punto_venta_id' => 1, 'codigo_ambiente' => 2, 'codigo_caeb' => '522000', 'descripcion' => 'Estacionamiento'],
+            ['sucursal_id' => 1, 'punto_venta_id' => 1, 'codigo_ambiente' => 1, 'codigo_caeb' => '999999', 'descripcion' => 'Otro ambiente'],
+        ]);
+        DB::table('producto_servicios')->insert(['sucursal_id' => 1, 'punto_venta_id' => 1, 'codigo_ambiente' => 1, 'codigo_actividad' => '999999', 'codigo_producto' => '99999']);
+        $respuesta = app(ConfiguracionParqueoController::class)->show()->getData(true);
+        $this->assertCount(1, $respuesta['catalogos']['actividades']);
+        $this->assertSame('522000', $respuesta['catalogos']['actividades'][0]['codigo_caeb']);
+        $this->assertCount(1, $respuesta['catalogos']['servicios']);
+        $this->assertSame('67110', $respuesta['catalogos']['servicios'][0]['codigo_producto']);
+    }
+
+    public function test_no_permite_un_servicio_de_otra_actividad_al_guardar(): void
+    {
+        DB::table('depende_actividades')->insert(['sucursal_id' => 1, 'punto_venta_id' => 1, 'codigo_ambiente' => 2, 'codigo_caeb' => '522000', 'descripcion' => 'Estacionamiento']);
+        SiatUnidadMedida::factory()->create(['codigo_clasificador' => '58']);
+        $datos = ['nombre_comercial' => 'Parqueo', 'modalidad' => 'ONLINE', 'moneda' => 'BOB', 'simbolo_moneda' => 'Bs', 'estado' => 1,
+            'actividad_economica_siat' => '522000', 'producto_siat' => '67110', 'unidad_medida_siat' => 58];
+        $solicitud = ConfiguracionParqueoRequest::create('/', 'PUT', $datos);
+        $solicitud->setUserResolver(fn (): Usuario => auth()->user());
+        $this->assertTrue(Validator::make($datos, $solicitud->rules())->passes());
+        DB::table('producto_servicios')->update(['codigo_actividad' => '999999']);
+        $this->assertTrue(Validator::make($datos, $solicitud->rules())->errors()->has('producto_siat'));
+    }
+
+    private function habilitarSincronizacionCatalogos(): void
+    {
+        $permiso = DB::table('permisos')->insertGetId(['nombre' => 'Configurar', 'slug' => 'gestionar_configuracion', 'modulo' => 'configuracion']);
+        DB::table('rol_permiso')->insert(['rol_id' => 1, 'permiso_id' => $permiso, 'usuario_asignador_id' => 1]);
+        DB::table('punto_ventas')->where('id', 1)->update(['codigo_ambiente' => 2]);
+        DB::table('url_apis_servicios_siat')->insert(['nombre' => 'url_facturacionSincronizacion', 'ambiente' => 2, 'modalidad' => 2, 'version' => 'V2', 'url_servicio' => 'https://example.test/sincronizacion']);
+    }
+
+    public function test_sincroniza_actividades_del_punto_elegido_y_devuelve_listado_actualizado(): void
+    {
+        $this->habilitarSincronizacionCatalogos();
+        $siat = Mockery::mock(SiatController::class);
+        $siat->shouldReceive('sincronizarCatalogoPuntoVenta')->twice()->withArgs(function (string $operacion, string $header, string $url, array $solicitud): bool {
+            $this->assertSame('sincronizarActividades', $operacion);
+            $this->assertSame('CUIS', $solicitud['cuis']);
+            $this->assertSame('0', $solicitud['codigoPuntoVenta']);
+
+            return true;
+        })->andReturn(
+            ['RespuestaListaActividades' => ['transaccion' => true, 'listaActividades' => [
+                ['codigoCaeb' => '522000', 'descripcion' => 'Estacionamiento', 'tipoActividad' => 'P'],
+                ['codigoCaeb' => '999999', 'descripcion' => 'Actividad anterior', 'tipoActividad' => 'S'],
+            ]]],
+            ['RespuestaListaActividades' => ['transaccion' => true, 'listaActividades' => ['codigoCaeb' => '522000', 'descripcion' => 'Estacionamiento actualizado', 'tipoActividad' => 'P']]]
+        );
+        $this->app->instance(SiatController::class, $siat);
+        $url = '/sucursal/puntos-venta/1/catalogos/actividades/sincronizar';
+        $respuesta = $this->postJson($url)->assertOk();
+        $this->assertStringContainsString('Estacionamiento', $respuesta->json('listado'));
+        $respuesta = $this->postJson($url)->assertOk();
+        $this->assertStringContainsString('Estacionamiento actualizado', $respuesta->json('listado'));
+        $this->assertStringNotContainsString('Actividad anterior', $respuesta->json('listado'));
+        $this->assertDatabaseCount('depende_actividades', 2);
+        $this->assertSame(1, DB::table('depende_actividades')->whereNull('deleted_at')->count());
+    }
+
+    public function test_sincroniza_producto_individual_y_no_modifica_otro_ambiente(): void
+    {
+        $this->habilitarSincronizacionCatalogos();
+        DB::table('producto_servicios')->insert(['sucursal_id' => 1, 'punto_venta_id' => 1, 'codigo_ambiente' => 1, 'codigo_actividad' => '522000', 'codigo_producto' => '67110', 'descripcion_producto' => 'Producción']);
+        $siat = Mockery::mock(SiatController::class);
+        $siat->shouldReceive('sincronizarCatalogoPuntoVenta')->once()->with('sincronizarListaProductosServicios', Mockery::any(), Mockery::any(), Mockery::any())
+            ->andReturn(['RespuestaListaProductos' => ['transaccion' => true, 'listaCodigos' => ['codigoActividad' => '522000', 'codigoProducto' => '67110', 'descripcionProducto' => 'Servicio de parqueo']]]);
+        $this->app->instance(SiatController::class, $siat);
+        $respuesta = $this->postJson('/sucursal/puntos-venta/1/catalogos/productos/sincronizar')->assertOk();
+        $this->assertStringContainsString('Servicio de parqueo', $respuesta->json('listado'));
+        $this->assertDatabaseCount('producto_servicios', 2);
+        $this->assertDatabaseHas('producto_servicios', ['codigo_ambiente' => 1, 'descripcion_producto' => 'Producción', 'deleted_at' => null]);
+    }
+
+    public function test_error_siat_conserva_catalogo_y_sin_cuis_no_consulta(): void
+    {
+        $this->habilitarSincronizacionCatalogos();
+        $siat = Mockery::mock(SiatController::class);
+        $siat->shouldReceive('sincronizarCatalogoPuntoVenta')->once()->andThrow(new \RuntimeException('Sin conexión'));
+        $this->app->instance(SiatController::class, $siat);
+        $url = '/sucursal/puntos-venta/1/catalogos/productos/sincronizar';
+        $this->postJson($url)->assertStatus(502);
+        $this->assertDatabaseHas('producto_servicios', ['codigo_producto' => '67110', 'deleted_at' => null]);
+        DB::table('cuis')->update(['fechaVigencia' => now()->subDay()]);
+        $this->postJson($url)->assertStatus(422);
+        $this->assertDatabaseCount('producto_servicios', 1);
+    }
+
+    public function test_catalogos_requieren_permiso_de_configuracion(): void
+    {
+        $this->getJson('/sucursal/puntos-venta/1/catalogos/productos')->assertForbidden();
+        $this->postJson('/sucursal/puntos-venta/1/catalogos/actividades/sincronizar')->assertForbidden();
+    }
+
+    public function test_catalogo_siat_incompleto_no_reemplaza_los_registros(): void
+    {
+        $this->habilitarSincronizacionCatalogos();
+        $siat = Mockery::mock(SiatController::class);
+        $siat->shouldReceive('sincronizarCatalogoPuntoVenta')->once()->andReturn([
+            'RespuestaListaProductos' => ['transaccion' => true, 'listaCodigos' => [['codigoProducto' => '67110']]],
+        ]);
+        $this->app->instance(SiatController::class, $siat);
+        $this->postJson('/sucursal/puntos-venta/1/catalogos/productos/sincronizar')->assertStatus(502);
+        $this->assertDatabaseHas('producto_servicios', ['codigo_producto' => '67110', 'deleted_at' => null]);
+        $this->assertDatabaseCount('producto_servicios', 1);
+    }
+
+    public function test_emite_con_el_codigo_del_metodo_siat_seleccionado(): void
+    {
+        SiatTipoMetodoPago::factory()->create(['tipo_clasificador' => '7', 'descripcion' => 'TRANSFERENCIA BANCARIA']);
+        $this->transporte->shouldReceive('ejecutar')->once()->withArgs(function (string $metodo, string $nombre, array $solicitud): bool {
+            $this->assertStringContainsString('<codigoMetodoPago>7</codigoMetodoPago>', gzdecode($solicitud['archivo']));
+
+            return true;
+        })->andReturn($this->respuesta(908));
+        $this->postJson('/parqueo/cobros/1/confirmar', array_merge($this->datos(), ['metodo_pago' => '7']))->assertOk();
+        $this->assertDatabaseHas('facturas', ['codigo_metodo_pago' => 7, 'metodo_pago' => 'TRANSFERENCIA BANCARIA']);
+    }
+
+    public function test_rechaza_metodos_no_sincronizados_y_exige_tarjeta_segun_el_catalogo(): void
+    {
+        $this->postJson('/parqueo/cobros/1/confirmar', array_merge($this->datos(), ['metodo_pago' => '99999']))
+            ->assertStatus(422)->assertJsonValidationErrors('metodo_pago');
+        SiatTipoMetodoPago::factory()->create(['tipo_clasificador' => '2', 'descripcion' => 'TARJETA']);
+        $this->postJson('/parqueo/cobros/1/confirmar', array_merge($this->datos(), ['metodo_pago' => '2']))
+            ->assertStatus(422)->assertJsonValidationErrors('numero_tarjeta');
+        $this->assertDatabaseCount('facturas', 0);
+    }
+
+    public function test_impresion_v2_usa_xml_original_y_muestra_carta_rollo_y_qr(): void
+    {
+        $this->transporte->shouldReceive('ejecutar')->once()->andReturn($this->respuesta(908));
+        $respuesta = $this->postJson('/parqueo/cobros/1/confirmar', $this->datos())->assertOk();
+        $this->assertStringEndsWith('/imprimir/rollo', $respuesta->json('data.impresion_rollo'));
+        DB::table('url_apis_servicios_siat')->insert(['nombre' => 'url_verificacion_factura', 'ambiente' => 2, 'url_servicio' => 'https://example.test/verificar']);
+        config(['control.VERSION' => 'V3', 'control.AMBIENTE' => 1]);
+        DB::table('facturas')->update(['monto_total' => 999]);
+        $datos = app(ImpresionFacturaService::class)->datos(Factura::firstOrFail());
+        $this->assertSame('V2', $datos['version']);
+        $this->assertSame(100.0, $datos['total']);
+        $this->assertStringContainsString('nit=123456789', $datos['verificacion']);
+        $this->assertStringContainsString('numero=1', $datos['verificacion']);
+        $this->get('/parqueo/facturas/1/verificar')->assertRedirect($datos['verificacion']);
+        $this->assertStringContainsString('<svg', base64_decode(substr($datos['qr'], strlen('data:image/svg+xml;base64,'))));
+        foreach (['carta', 'rollo'] as $formato) {
+            $this->get('/parqueo/facturas/1/imprimir/'.$formato)->assertOk()
+                ->assertSee('formato-'.$formato, false)->assertSee('Totales V2')->assertDontSee('IVA (13%)')
+                ->assertSee('100.00')->assertDontSee('999.00')->assertSee('data:image/svg+xml;base64,', false)
+                ->assertSee('Flores &amp; Hijos', false)->assertSee('DOCUMENTO DE PRUEBA');
+        }
+        $this->get('/parqueo/facturas/1/imprimir/pdf')->assertNotFound();
+    }
+
+    public function test_impresion_v3_incluye_precio_neto_e_iva_en_ambos_formatos(): void
+    {
+        config(['control.VERSION' => 'V3']);
+        foreach (['cufds', 'cuis', 'url_apis_servicios_siat'] as $tabla) {
+            DB::table($tabla)->update(['version' => 'V3']);
+        }
+        $this->transporte->shouldReceive('ejecutar')->once()->andReturn($this->respuesta(908));
+        $this->postJson('/parqueo/cobros/1/confirmar', $this->datos())->assertOk();
+        config(['control.VERSION' => 'V2']);
+        foreach (['carta', 'rollo'] as $formato) {
+            $this->get('/parqueo/facturas/1/imprimir/'.$formato)->assertOk()->assertSee('Totales V3')
+                ->assertSee('SUBTOTAL NETO')->assertSee('TOTAL PRECIO NETO')->assertSee('IVA (13%)')->assertSee('13.00')->assertSee('113.00');
+        }
+    }
+
+    public function test_impresion_legacy_es_comprobante_interno_y_exige_autenticacion(): void
+    {
+        $this->transporte->shouldReceive('ejecutar')->once()->andReturn($this->respuesta(908));
+        $this->postJson('/parqueo/cobros/1/confirmar', $this->datos())->assertOk();
+        DB::table('facturas')->update(['xml_fiscal' => null, 'version' => null]);
+        $this->get('/parqueo/facturas/1/imprimir/rollo')->assertOk()->assertSee('COMPROBANTE INTERNO')->assertSee('SIN VALIDEZ FISCAL')->assertDontSee('CÓDIGO DE AUTORIZACIÓN');
+        auth()->logout();
+        $this->get('/parqueo/facturas/1/imprimir/carta')->assertRedirect('/login');
+    }
+
+    public function test_impresion_rechaza_xml_invalido(): void
+    {
+        $this->transporte->shouldReceive('ejecutar')->once()->andReturn($this->respuesta(908));
+        $this->postJson('/parqueo/cobros/1/confirmar', $this->datos())->assertOk();
+        DB::table('facturas')->update(['xml_fiscal' => '<factura><cabecera>']);
+        $this->get('/parqueo/facturas/1/imprimir/carta')->assertStatus(422);
+    }
+
+    private function emitirFacturaParaAnular(): Factura
+    {
+        SiatMotivoAnulacion::factory()->create(['tipo_clasificador' => '1', 'descripcion' => 'Factura mal emitida']);
+        $this->transporte->shouldReceive('ejecutar')->once()->with('recepcionFactura', Mockery::any(), Mockery::any(), 'V2')->andReturn($this->respuesta(908));
+        $this->postJson('/parqueo/cobros/1/confirmar', $this->datos())->assertOk();
+
+        return Factura::firstOrFail();
+    }
+
+    public function test_anula_y_revierte_solo_con_confirmacion_siat_y_conserva_xml_y_salida(): void
+    {
+        $factura = $this->emitirFacturaParaAnular();
+        $this->getJson('/parqueo/facturas/motivos-anulacion')->assertOk()->assertJsonPath('motivos.0.tipo_clasificador', '1');
+        $this->transporte->shouldReceive('ejecutar')->once()->withArgs(function (string $metodo, string $solicitud, array $parametros, string $version) use ($factura): bool {
+            $this->assertSame('pagada', $factura->fresh()->estado);
+
+            return $metodo === 'anulacionFactura' && $parametros['codigoMotivo'] === 1 && $parametros['cuf'] === $factura->cuf && $version === 'V2';
+        })->andReturn($this->respuesta(905));
+        $this->postJson('/parqueo/facturas/1/anular', ['motivo' => 1])->assertOk()->assertJsonPath('data.estado', 'anulada');
+        $anulada = $factura->fresh();
+        $this->assertSame('pagada', $anulada->estado_antes_anulacion);
+        $this->assertNotNull($anulada->fecha_anulacion);
+        $this->assertSame(1, (int) $anulada->usuario_anulacion_id);
+        $this->assertTrue($anulada->puedeRevertirAnulacion());
+        $this->get('/parqueo/facturas/1/imprimir/rollo')->assertSee('ANULADA');
+        config(['control.VERSION' => 'V3']);
+        $this->transporte->shouldReceive('ejecutar')->once()->withArgs(fn (string $metodo, string $solicitud, array $parametros, string $version): bool => $metodo === 'reversionAnulacionFactura' && ! isset($parametros['codigoMotivo']) && $version === 'V2')->andReturn($this->respuesta(907));
+        $this->postJson('/parqueo/facturas/1/revertir')->assertOk()->assertJsonPath('data.estado', 'pagada');
+        $revertida = $factura->fresh();
+        $this->assertNotNull($revertida->fecha_reversion);
+        $this->assertFalse($revertida->puedeAnular());
+        $this->assertFalse($revertida->puedeRevertirAnulacion());
+        $this->assertSame($factura->xml_fiscal, $revertida->xml_fiscal);
+        $this->assertSame($factura->cuf, $revertida->cuf);
+        $this->assertSame('finalizado', $this->recepcion->fresh()->estado);
+        $this->postJson('/parqueo/facturas/1/revertir')->assertStatus(422);
+        $this->postJson('/parqueo/facturas/1/anular', ['motivo' => 1])->assertStatus(422);
+    }
+
+    public function test_rechazo_de_anulacion_no_modifica_estado_local(): void
+    {
+        $factura = $this->emitirFacturaParaAnular();
+        $this->transporte->shouldReceive('ejecutar')->once()->with('anulacionFactura', Mockery::any(), Mockery::any(), 'V2')->andReturn($this->respuesta(934, false));
+        $this->postJson('/parqueo/facturas/1/anular', ['motivo' => 1])->assertStatus(422);
+        $actual = $factura->fresh();
+        $this->assertSame('pagada', $actual->estado);
+        $this->assertSame('aceptada', $actual->estado_siat);
+        $this->assertNull($actual->fecha_anulacion);
+        $this->assertSame($factura->respuesta_siat, $actual->respuesta_siat);
+    }
+
+    public function test_timeout_de_anulacion_consulta_estado_antes_de_actualizar(): void
+    {
+        $factura = $this->emitirFacturaParaAnular();
+        $this->transporte->shouldReceive('ejecutar')->once()->with('anulacionFactura', Mockery::any(), Mockery::any(), 'V2')->andThrow(new \RuntimeException('Timeout'));
+        $this->postJson('/parqueo/facturas/1/anular', ['motivo' => 1])->assertStatus(422);
+        $this->assertSame('pagada', $factura->fresh()->estado);
+        $this->transporte->shouldReceive('ejecutar')->once()->with('verificacionEstadoFactura', Mockery::any(), Mockery::any(), 'V2')->andReturn($this->respuesta(905));
+        $this->postJson('/parqueo/facturas/1/anular', ['motivo' => 1])->assertOk();
+        $this->assertSame('anulada', $factura->fresh()->estado);
+    }
+
+    public function test_reversion_rechazada_conserva_la_anulacion(): void
+    {
+        $factura = $this->emitirFacturaParaAnular();
+        $this->transporte->shouldReceive('ejecutar')->once()->with('anulacionFactura', Mockery::any(), Mockery::any(), 'V2')->andReturn($this->respuesta(905));
+        $this->postJson('/parqueo/facturas/1/anular', ['motivo' => 1])->assertOk();
+        $this->transporte->shouldReceive('ejecutar')->once()->with('reversionAnulacionFactura', Mockery::any(), Mockery::any(), 'V2')->andReturn($this->respuesta(934, false));
+        $this->postJson('/parqueo/facturas/1/revertir')->assertStatus(422);
+        $this->assertSame('anulada', $factura->fresh()->estado);
+        $this->assertNull($factura->fresh()->fecha_reversion);
+    }
+
+    public function test_motivo_no_sincronizado_y_factura_offline_pendiente_no_se_anulan(): void
+    {
+        $factura = $this->emitirFacturaParaAnular();
+        $this->postJson('/parqueo/facturas/1/anular', ['motivo' => 99999])->assertStatus(422)->assertJsonValidationErrors('motivo');
+        $factura->forceFill(['estado_siat' => 'pendiente_envio', 'tipo_facturacion' => 'offline'])->save();
+        $this->postJson('/parqueo/facturas/1/anular', ['motivo' => 1])->assertStatus(422);
+        $this->assertSame('pagada', $factura->fresh()->estado);
+        auth()->logout();
+        $this->postJson('/parqueo/facturas/1/anular', ['motivo' => 1])->assertUnauthorized();
+    }
+}

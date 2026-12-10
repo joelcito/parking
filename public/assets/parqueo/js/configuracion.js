@@ -10,6 +10,26 @@
 
         const urlDatos   = $form.data('url-datos');
         const urlGuardar = $form.data('url-guardar');
+        let serviciosSiat = [];
+
+        function cargarOpciones(selector, registros, codigo, descripcion, seleccionado, mensaje) {
+            const $select = $(selector).empty().append($('<option>').val('').text(mensaje));
+            registros.forEach(function (registro) {
+                $select.append($('<option>').val(registro[codigo]).text(`${registro[codigo]} — ${registro[descripcion] || ''}`));
+            });
+            $select.val(seleccionado == null ? '' : String(seleccionado)).trigger('change.select2');
+        }
+
+        function cargarServicios(seleccionado = '') {
+            const actividad = $('#actividad_economica_siat').val();
+            const servicios = serviciosSiat.filter(servicio => String(servicio.codigo_actividad) === actividad);
+            cargarOpciones('#producto_siat', servicios, 'codigo_producto', 'descripcion_producto', seleccionado,
+                actividad ? (servicios.length ? 'Seleccione un servicio' : 'No hay servicios sincronizados') : 'Seleccione primero una actividad');
+        }
+
+        $('#actividad_economica_siat').on('change', function () {
+            cargarServicios();
+        });
 
         const simbolos = {
             BOB: 'Bs',
@@ -32,6 +52,13 @@
             })
             .done(function (response) {
                 const config = response.configuracion;
+                const catalogos = response.catalogos || {};
+                serviciosSiat = catalogos.servicios || [];
+                cargarOpciones('#actividad_economica_siat', catalogos.actividades || [], 'codigo_caeb', 'descripcion', config?.actividad_economica_siat,
+                    catalogos.actividades?.length ? 'Seleccione una actividad' : 'Sincronice las actividades SIAT');
+                cargarServicios(config?.producto_siat);
+                cargarOpciones('#unidad_medida_siat', catalogos.unidades || [], 'codigo_clasificador', 'descripcion', config?.unidad_medida_siat ?? 58,
+                    catalogos.unidades?.length ? 'Seleccione una unidad' : 'Sincronice las unidades SIAT');
 
                 if (!config) return;
 

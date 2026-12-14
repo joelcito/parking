@@ -26,11 +26,8 @@ class ParkingController extends Controller
         TarifarioService $tarifarioService
     ): View|JsonResponse {
         $modules = collect(config('parqueo.navigation'))->collapse();
-
         abort_unless($modules->has($module), 404);
-
         $permiso = config('parqueo.permissions.'.$module);
-
         abort_unless(
             $permiso && auth()->user()->tienePermiso($permiso),
             403,
@@ -47,41 +44,39 @@ class ParkingController extends Controller
             $datos['tarifasMotocicletas'] = $tarifarioService->listarActivosPorTipo('motocicleta');
         }
        
+        if ($module === 'cobros') {
+            $busqueda = trim($request->query('search', ''));
 
+            $porPagina = (int) $request->query('per_page', 5);
+            $porPagina = in_array($porPagina, [5, 10, 25, 50, 100], true)
+                ? $porPagina
+                : 5;
 
-if ($module === 'cobros') {
-    $busqueda = trim($request->query('search', ''));
+            $query = Recepcion::with([
+            'auto.persona',
+            'espacio.piso',
+        ])
+            ->whereHas('auto', function ($query) use ($busqueda) {
+                    $query->whereIn('categoria_parqueo', [
+                        'cliente',
+                        'propietario',
+                        'administrativo',
+                    ]);
 
-    $porPagina = (int) $request->query('per_page', 5);
-    $porPagina = in_array($porPagina, [5, 10, 25, 50, 100], true)
-        ? $porPagina
-        : 5;
+                    if ($busqueda !== '') {
+                        $query->where('placa', 'ILIKE', "%{$busqueda}%");
+                    }
+                })
+                ->orderBy('fecha_hora_ingreso');
 
-    $query = Recepcion::with([
-    'auto.persona',
-    'espacio.piso',
-])
-    ->whereHas('auto', function ($query) use ($busqueda) {
-            $query->whereIn('categoria_parqueo', [
-                'cliente',
-                'propietario',
-                'administrativo',
-            ]);
+        $formatearRecepciones = function ($coleccion) {
+            $facturas = Factura::whereIn(
+                'recepcion_id',
+                $coleccion->pluck('id')
+            )->get()->keyBy('recepcion_id');
 
-            if ($busqueda !== '') {
-                $query->where('placa', 'ILIKE', "%{$busqueda}%");
-            }
-        })
-        ->orderBy('fecha_hora_ingreso');
-
-$formatearRecepciones = function ($coleccion) {
-    $facturas = Factura::whereIn(
-        'recepcion_id',
-        $coleccion->pluck('id')
-    )->get()->keyBy('recepcion_id');
-
-    return $coleccion->map(function ($recepcion) use ($facturas) {
-        $factura = $facturas->get($recepcion->id);
+            return $coleccion->map(function ($recepcion) use ($facturas) {
+                $factura = $facturas->get($recepcion->id);
 
         return [
             'id' => $recepcion->id,

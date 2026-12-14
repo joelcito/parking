@@ -2,8 +2,6 @@
     @forelse ($pisos as $piso)
       @php
     $idsOcupadosPorAsignacion = $espaciosOcupadosPorAsignacion ?? [];
-
-    // Espacios ocupados por asignaciones activas
     $ocupadosPorAsignacion = $piso->espacios
         ->filter(fn ($espacio) => in_array(
             $espacio->id,
@@ -11,40 +9,32 @@
         ))
         ->pluck('id')
         ->all();
-
-    // Espacios disponibles reales
     $disponibles = $piso->espacios->filter(
         fn ($espacio) =>
             $espacio->estado === 'disponible'
             && !in_array($espacio->id, $ocupadosPorAsignacion)
     )->count();
-
-    // Espacios ocupados
     $ocupados = $piso->espacios->filter(
         fn ($espacio) =>
             $espacio->estado === 'ocupado'
             || in_array($espacio->id, $ocupadosPorAsignacion)
     )->count();
 
-    // Espacios reservados
+ 
     $reservados = $piso->espacios
         ->where('estado', 'reservado')
         ->count();
 
-    // Espacios en mantenimiento
+
     $mantenimiento = $piso->espacios
         ->where('estado', 'mantenimiento')
         ->count();
 
-    // Espacios inactivos
     $inactivos = $piso->espacios
         ->where('estado', 'inactivo')
         ->count();
-
-    // Total de espacios registrados
+   
     $registrados = $piso->espacios->count();
-
-    // Espacios pendientes de registrar
     $restantes = max(0, $piso->capacidad - $registrados);
 @endphp
         <section class="floor-section mb-4">
@@ -93,27 +83,27 @@
             </div>
                 <div class="floor-stats">
 
-    <div class="stat-box available">
-        <span class="stat-number">{{ $disponibles }}</span>
-        <span class="stat-label">Disponibles</span>
-    </div>
+                <div class="stat-box available">
+                    <span class="stat-number">{{ $disponibles }}</span>
+                    <span class="stat-label">Disponibles</span>
+                </div>
 
-    <div class="stat-box occupied">
-        <span class="stat-number">{{ $ocupados }}</span>
-        <span class="stat-label">Ocupados</span>
-    </div>
+                <div class="stat-box occupied">
+                    <span class="stat-number">{{ $ocupados }}</span>
+                    <span class="stat-label">Ocupados</span>
+                </div>
 
-    <div class="stat-box reserved">
-        <span class="stat-number">{{ $reservados }}</span>
-        <span class="stat-label">Reservados</span>
-    </div>
+                <div class="stat-box reserved">
+                    <span class="stat-number">{{ $reservados }}</span>
+                    <span class="stat-label">Reservados</span>
+                </div>
 
-    <div class="stat-box pending">
-        <span class="stat-number">{{ $restantes }}</span>
-        <span class="stat-label">Por registrar</span>
-    </div>
+                <div class="stat-box pending">
+                    <span class="stat-number">{{ $restantes }}</span>
+                    <span class="stat-label">Por registrar</span>
+                </div>
 
-</div>
+            </div>
             </div>
 
             <div class="parking-map">

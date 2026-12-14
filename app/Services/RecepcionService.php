@@ -134,31 +134,31 @@ class RecepcionService
        
         if ($auto->categoria_parqueo === 'propietario') {
 
-    if ($espacio->estado !== 'reservado') {
-        throw new \DomainException(
-            'Debes seleccionar un espacio reservado para propietarios.'
-        );
-    }
+            if ($espacio->estado !== 'reservado') {
+                throw new \DomainException(
+                    'Debes seleccionar un espacio reservado para propietarios.'
+                );
+            }
 
-} else {
+        } else {
 
-    if ($espacio->estado !== 'disponible') {
-        throw new \DomainException(
-            'El espacio no está disponible.'
-        );
-    }
+            if ($espacio->estado !== 'disponible') {
+                throw new \DomainException(
+                    'El espacio no está disponible.'
+                );
+            }
 
-    $tieneAsignacionPermanente = $espacio->asignacionesEspacios()
-        ->where('estado', true)
-        ->whereNull('fecha_fin')
-        ->exists();
+            $tieneAsignacionPermanente = $espacio->asignacionesEspacios()
+                ->where('estado', true)
+                ->whereNull('fecha_fin')
+                ->exists();
 
-    if ($tieneAsignacionPermanente) {
-        throw new \DomainException(
-            'El espacio tiene una asignación permanente.'
-        );
-    }
-}
+            if ($tieneAsignacionPermanente) {
+                throw new \DomainException(
+                    'El espacio tiene una asignación permanente.'
+                );
+            }
+        }
 
         $data['usuario_recepcion_id'] = $usuarioRecepcionId;
         $data['usuario_creador_id'] = $usuarioRecepcionId;
@@ -198,46 +198,39 @@ class RecepcionService
     });
 }
     
-private function generarNumeroTicketConBloqueoReal(Carbon $fecha): int
-{
-    $fechaStr = $fecha->toDateString();
-
-    // Obtener el último ticket histórico de esa fecha.
-    $ultimoTicket = Recepcion::where('fecha_ticket', $fechaStr)
-        ->whereNotNull('numero_ticket')
-        ->max('numero_ticket') ?? 0;
-
-    // Crear la secuencia inicial si todavía no existe.
-    DB::table('secuencias_tickets')->insertOrIgnore([
-        'fecha' => $fechaStr,
-        'ultimo_numero' => $ultimoTicket,
-        'created_at' => now(),
-        'updated_at' => now(),
-    ]);
-
-    // Bloquear la secuencia correspondiente al día.
-    $secuencia = DB::table('secuencias_tickets')
-        ->where('fecha', $fechaStr)
-        ->lockForUpdate()
-        ->first();
-
-    // Evitar reiniciar una secuencia que ya tenga numeración.
-    $ultimoNumero = max(
-        (int) $secuencia->ultimo_numero,
-        (int) $ultimoTicket
-    );
-
-    $nuevoNumero = $ultimoNumero + 1;
-
-    DB::table('secuencias_tickets')
-        ->where('fecha', $fechaStr)
-        ->update([
-            'ultimo_numero' => $nuevoNumero,
+    private function generarNumeroTicketConBloqueoReal(Carbon $fecha): int
+    {
+        $fechaStr = $fecha->toDateString();
+        $ultimoTicket = Recepcion::where('fecha_ticket', $fechaStr)
+            ->whereNotNull('numero_ticket')
+            ->max('numero_ticket') ?? 0;
+        DB::table('secuencias_tickets')->insertOrIgnore([
+            'fecha' => $fechaStr,
+            'ultimo_numero' => $ultimoTicket,
+            'created_at' => now(),
             'updated_at' => now(),
         ]);
+        $secuencia = DB::table('secuencias_tickets')
+            ->where('fecha', $fechaStr)
+            ->lockForUpdate()
+            ->first();
 
-    return $nuevoNumero;
-}
+        $ultimoNumero = max(
+            (int) $secuencia->ultimo_numero,
+            (int) $ultimoTicket
+        );
+
+        $nuevoNumero = $ultimoNumero + 1;
+
+        DB::table('secuencias_tickets')
+            ->where('fecha', $fechaStr)
+            ->update([
+                'ultimo_numero' => $nuevoNumero,
+                'updated_at' => now(),
+            ]);
+
+        return $nuevoNumero;
+    }
 
 
     public function registrarSalida(

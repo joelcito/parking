@@ -4,7 +4,7 @@
     @include('partials.menu')
     <div class="workspace">
         @include('partials.header')
-        <main id="app" @hasSection('demo') data-demo @endif data-module="{{ $module ?? '' }}" data-history-url="{{ route('parking.index', 'historial') }}">
+        <main id="app" @hasSection('demo') data-demo @endif data-module="{{ $module ?? '' }}" data-history-url="{{ route('parqueo.historial.datos') }}">
             @yield('content')
         </main>
         @include('partials.footer')
@@ -20,6 +20,7 @@
         'configuracion',
         'personas',
         'cobros',
+        'historial',
     ]))
         <script src="{{ asset('assets/parqueo/js/demo.js') }}"></script>
     @endif
@@ -42,5 +43,8 @@
         @if (($module ?? '') === 'facturas')
         <script src="{{ asset('assets/parqueo/js/facturas.js') }}?v={{ filemtime(public_path('assets/parqueo/js/facturas.js')) }}"></script>
     @endif
+    @if (($module ?? '') === 'historial')
+    <script src="{{ asset('assets/parqueo/js/historial.js') }}?v={{ filemtime(public_path('assets/parqueo/js/historial.js')) }}"></script>
+@endif
 @endpush
 

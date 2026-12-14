@@ -12,6 +12,8 @@
     <link rel="stylesheet" href="{{ asset('assets/parqueo/css/plugins.css') }}">
     <link rel="stylesheet" href="{{ asset('assets/plugins/sweetalert2/sweetalert2.min.css') }}">
     <link rel="stylesheet" href="{{ asset('assets/plugins/fontawesome/css/all.min.css') }}">
+    <script src="{{ asset('assets/parqueo/js/qz-tray.js') }}"></script>
+<script src="{{ asset('assets/parqueo/js/impresora.js') }}"></script>
     @yield('css')
     @stack('styles')
 </head>

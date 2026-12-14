@@ -8,6 +8,7 @@ use App\Models\Recepcion;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use App\Models\ConfiguracionCobro;
 
 class RecepcionService
 {
@@ -313,7 +314,8 @@ private function generarNumeroTicketConBloqueoReal(Carbon $fecha): int
     });
 }
 
-   public function cancelar(
+ 
+public function cancelar(
     Recepcion $recepcion,
     int $usuarioModificadorId
 ): Recepcion {
@@ -337,65 +339,104 @@ private function generarNumeroTicketConBloqueoReal(Carbon $fecha): int
             );
         }
 
-        if ($recepcion->estado === 'activo') {
-            $auto = Auto::lockForUpdate()->find($recepcion->auto_id);
-            $espacio = Espacio::lockForUpdate()->find($recepcion->espacio_id);
-
-            if (!$auto || !$espacio) {
-                throw new \Exception('El vehículo o el espacio no existe.');
-            }
-
-            $esPermanente = $this->esAsignacionPermanente($auto);
-
-            if (!$esPermanente) {
-                $asignacion = $this->asignacionEspacioService
-                    ->finalizarAsignacionTemporalDelVehiculo(
-                        $auto->id,
-                        $espacio->id,
-                        $usuarioModificadorId
-                    );
-
-                if (!$asignacion) {
-                    throw new \Exception(
-                        'No se encontró la asignación temporal del vehículo.'
-                    );
-                }
-            }
-
-            $recepcion->estado = 'cancelado';
-            $recepcion->usuario_modificador_id = $usuarioModificadorId;
-            $recepcion->save();
-
-            $otrasRecepcionesActivas = Recepcion::where(
-                'espacio_id',
-                $espacio->id
-            )
-                ->where('estado', 'activo')
-                ->where('id', '!=', $recepcion->id)
-                ->exists();
-
-            if (!$otrasRecepcionesActivas) {
-                $espacio->estado = $esPermanente ? 'reservado' : 'disponible';
-                $espacio->usuario_modificador_id = $usuarioModificadorId;
-
-                if (!$esPermanente) {
-                    $espacio->propietario_nombre = null;
-                    $espacio->placa_reservada = null;
-                }
-
-                $espacio->save();
-            }
-
-            return $recepcion;
+        if ($recepcion->estado !== 'activo') {
+            throw new \Exception(
+                'Solo se pueden cancelar recepciones activas.'
+            );
         }
 
+        $auto = Auto::lockForUpdate()->find($recepcion->auto_id);
+        $espacio = Espacio::lockForUpdate()->find($recepcion->espacio_id);
+
+        if (!$auto || !$espacio) {
+            throw new \Exception('El vehículo o el espacio no existe.');
+        }
+
+        // Validar tolerancia únicamente para clientes.
+        if ($auto->categoria_parqueo === 'cliente') {
+            $configuracion = ConfiguracionCobro::where(
+                'tipo_vehiculo',
+                $auto->tipo
+            )
+                ->where('estado', true)
+                ->first();
+
+            if (!$configuracion) {
+                throw new \DomainException(
+                    'No existe una configuración de cobro activa para este tipo de vehículo.'
+                );
+            }
+
+            $fechaIngreso = Carbon::parse(
+                $recepcion->fecha_hora_ingreso
+            );
+
+            $segundosTranscurridos = $fechaIngreso->diffInSeconds(now());
+            $segundosTolerancia = (int) $configuracion->minutos_tolerancia * 60;
+
+            if ($segundosTranscurridos > $segundosTolerancia) {
+                throw new \DomainException(
+                    'Se superó el tiempo de tolerancia de '
+                    . $configuracion->minutos_tolerancia
+                    . ' minutos. Debe realizarse el cobro correspondiente.'
+                );
+            }
+        }
+
+        $esPermanente = $this->esAsignacionPermanente($auto);
+
+        // Cerrar asignación temporal.
+        if (!$esPermanente) {
+            $asignacion = $this->asignacionEspacioService
+                ->finalizarAsignacionTemporalDelVehiculo(
+                    $auto->id,
+                    $espacio->id,
+                    $usuarioModificadorId
+                );
+
+            if (!$asignacion) {
+                throw new \Exception(
+                    'No se encontró la asignación temporal del vehículo.'
+                );
+            }
+        }
+
+        // Cancelar recepción.
         $recepcion->estado = 'cancelado';
+        $recepcion->fecha_hora_salida = now();
+        $recepcion->usuario_salida_id = $usuarioModificadorId;
         $recepcion->usuario_modificador_id = $usuarioModificadorId;
         $recepcion->save();
 
-        return $recepcion;
+        // Verificar que no existan otras recepciones activas.
+        $otrasRecepcionesActivas = Recepcion::where(
+            'espacio_id',
+            $espacio->id
+        )
+            ->where('estado', 'activo')
+            ->where('id', '!=', $recepcion->id)
+            ->exists();
+
+        // Liberar espacio o devolverlo a reservado.
+        if (!$otrasRecepcionesActivas) {
+            $espacio->estado = $esPermanente
+                ? 'reservado'
+                : 'disponible';
+
+            $espacio->usuario_modificador_id = $usuarioModificadorId;
+
+            if (!$esPermanente) {
+                $espacio->propietario_nombre = null;
+                $espacio->placa_reservada = null;
+            }
+
+            $espacio->save();
+        }
+
+        return $recepcion->fresh();
     });
 }
+
 
   public function actualizar(
     Recepcion $recepcion,

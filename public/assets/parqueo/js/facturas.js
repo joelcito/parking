@@ -3,11 +3,6 @@
 
     $(function () {
         const { notify, request } = window.Parqueo;
-
-        let paginaActual = 1;
-        let ultimaPagina = 1;
-        let temporizadorBusqueda = null;
-
         const urls = {
             listado: '/parqueo/facturas'
         };
@@ -65,123 +60,54 @@
             $tbody.html(html);
         }
 
-        function actualizarPaginacion(datos) {
-            paginaActual = Number(datos.pagina_actual || 1);
-            ultimaPagina = Number(datos.ultima_pagina || 1);
+        function cargarFacturas() {
+    request({
+        url: urls.listado,
+        method: 'GET',
+        data: {
+            all: 1
+        }
+    })
+        .done(function (response) {
+            mostrarFacturas(response.facturas);
 
-            $('#invoice-record-count').text(
-                `Mostrando ${datos.desde || 0} a ${datos.hasta || 0} de ${datos.total || 0} registros`
-            );
+            if (response.resumen) {
+                $('#invoice-summary-count').text(response.resumen.cantidad);
 
-            if (ultimaPagina <= 1) {
-    ultimaPagina = 3;
-}
-
-            let paginas = [];
-
-            for (let i = 1; i <= ultimaPagina; i++) {
-                if (
-                    i === 1 ||
-                    i === ultimaPagina ||
-                    Math.abs(i - paginaActual) <= 1
-                ) {
-                    paginas.push(i);
-                }
+                $('#invoice-summary-total').text(
+                    'Bs ' + Number(response.resumen.total).toLocaleString('es-BO', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2
+                    })
+                );
             }
 
-            let html = `
-                <button type="button"
-                    class="pagination-button"
-                    data-page="${paginaActual - 1}"
-                    ${paginaActual <= 1 ? 'disabled' : ''}>
-                    Anterior
-                </button>
-            `;
+            // Actualizar DataTables después de cargar las facturas.
+            const tabla = $('#invoices-table');
 
-            let anterior = 0;
+            if ($.fn.DataTable.isDataTable(tabla)) {
+                tabla.DataTable().destroy();
+            }
 
-            paginas.forEach(function (pagina) {
-                if (anterior && pagina - anterior > 1) {
-                    html += '<span class="pagination-dots">...</span>';
+            tabla.DataTable({
+                pageLength: 5,
+                lengthMenu: [5, 10, 25, 50, 100],
+                ordering: true,
+                searching: true,
+                language: {
+                    url: '//cdn.datatables.net/plug-ins/1.13.8/i18n/es-ES.json'
                 }
-
-                html += `
-                    <button type="button"
-                        class="pagination-button ${pagina === paginaActual ? 'active' : ''}"
-                        data-page="${pagina}">
-                        ${pagina}
-                    </button>
-                `;
-
-                anterior = pagina;
             });
-
-            html += `
-                <button type="button"
-                    class="pagination-button"
-                    data-page="${paginaActual + 1}"
-                    ${paginaActual >= ultimaPagina ? 'disabled' : ''}>
-                    Siguiente
-                </button>
-            `;
-
-            $('#invoice-pagination').html(html);
-        }
-
-        function cargarFacturas(pagina = 1) {
-            request({
-                url: urls.listado,
-                method: 'GET',
-                data: {
-                    page: pagina,
-                    search: $('#invoice-search').val().trim(),
-                    per_page: $('#invoice-per-page').val() || 5
-                }
-            })
-                .done(function (response) {
-                    mostrarFacturas(response.facturas);
-                    if (response.resumen) {
-                        $('#invoice-summary-count').text(response.resumen.cantidad);
-                        $('#invoice-summary-total').text('Bs ' + Number(response.resumen.total).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-                    }
-                    actualizarPaginacion(response.paginacion);
-                })
-                .fail(function (xhr) {
-                    notify(
-                        xhr.responseJSON?.message ||
-                        'No se pudieron cargar las facturas.',
-                        'error'
-                    );
-                });
-        }
-
-        $('#invoice-search').on('input', function () {
-            clearTimeout(temporizadorBusqueda);
-
-            temporizadorBusqueda = setTimeout(function () {
-                cargarFacturas(1);
-            }, 350);
+        })
+        .fail(function (xhr) {
+            notify(
+                xhr.responseJSON?.message ||
+                'No se pudieron cargar las facturas.',
+                'error'
+            );
         });
-
-        $('#invoice-per-page').on('change', function () {
-            cargarFacturas(1);
-        });
-
-        $(document).on('click', '#invoice-pagination [data-page]', function () {
-            const pagina = Number($(this).data('page'));
-
-            if (
-                !pagina ||
-                pagina < 1 ||
-                pagina > ultimaPagina ||
-                pagina === paginaActual
-            ) {
-                return;
-            }
-
-            cargarFacturas(pagina);
-        });
-
+}
+        
         $(document).on('click', '[data-anular-factura], [data-revertir-factura]', async function () {
             const $boton = $(this);
             const revertir = $boton.is('[data-revertir-factura]');
@@ -230,7 +156,7 @@
                 });
                 if (confirmacion.isConfirmed && confirmacion.value?.success) {
                     notify(confirmacion.value.message, 'success');
-                    cargarFacturas(paginaActual);
+                    cargarFacturas();
                 }
             } catch (xhr) {
                 notify(xhr.responseJSON?.message || 'No se pudo completar la operación.', 'error');

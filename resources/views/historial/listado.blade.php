@@ -1,40 +1,135 @@
+
 @extends('layouts.app')
-@section('demo', 'true')
+
+@section('css')
+    <link rel="stylesheet" href="{{ asset('assets/parqueo/css/historial.css') }}?v={{ time() }}">
+@endsection
 
 @section('page-actions')
-    <button class="button " data-action="export">@include('partials.icon', ['name' => 'exit'])Exportar CSV</button>
+    <button class="button" id="btn-export-history">
+        @include('partials.icon', ['name' => 'exit'])
+        Exportar CSV
+    </button>
 @endsection
 
 @section('content')
-    @include('partials.page-heading', ['heading' => 'Historial de parqueo', 'description' => 'Consulta los ingresos y las salidas de esta sesión.'])
+    @include('partials.page-heading', [
+        'heading' => 'Historial de parqueo',
+        'description' => 'Consulta los ingresos, cobros y salidas de vehículos.'
+    ])
+
     <section class="card">
         <div class="card-header">
             <div class="card-title">Movimientos del parqueo</div>
         </div>
-        <div class="table-wrap">
-            <table data-datatable>
+
+        {{-- PESTAÑAS --}}
+        <div class="history-tabs">
+            <button type="button" class="history-tab active"
+                    data-history-tab="cobrados">
+                <i class="fas fa-wallet"></i>
+                Vehículos cobrados
+            </button>
+
+            <button type="button" class="history-tab"
+                    data-history-tab="ocupados">
+                <i class="fas fa-car"></i>
+                Vehículos ocupados
+            </button>
+
+            <button type="button" class="history-tab"
+                    data-history-tab="ingresados">
+                <i class="fas fa-history"></i>
+                Historial de ingresos
+            </button>
+        </div>
+
+        {{-- FILTROS --}}
+        <div class="history-filters">
+
+            <div class="history-filter">
+                <label for="history-plate">Placa</label>
+                <input type="text" id="history-plate"
+                       placeholder="Buscar por placa">
+            </div>
+
+            <div class="history-filter">
+                <label for="history-from">Desde</label>
+                <input type="date" id="history-from">
+            </div>
+
+            <div class="history-filter">
+                <label for="history-to">Hasta</label>
+                <input type="date" id="history-to">
+            </div>
+
+            <div class="history-filter">
+                <label for="history-type">Tipo de vehículo</label>
+                <select id="history-type">
+                    <option value="">Todos</option>
+                    <option value="vehiculo">Automóvil</option>
+                    <option value="motocicleta">Motocicleta</option>
+                </select>
+            </div>
+
+            <div class="history-filter">
+                <label for="history-category">Categoría</label>
+                <select id="history-category">
+                    <option value="">Todas</option>
+                    <option value="cliente">Cliente</option>
+                    <option value="propietario">Propietario</option>
+                    <option value="administrativo">Administrativo</option>
+                </select>
+            </div>
+
+            <div class="history-filter">
+                <label for="history-status">Estado</label>
+                <select id="history-status">
+                    <option value="">Todos</option>
+                    <option value="activo">En parqueo</option>
+                    <option value="finalizado">Finalizado</option>
+                    <option value="cancelado">Salió sin cobro</option>
+                </select>
+            </div>
+
+            <div class="history-filter history-filter-actions">
+                <button type="button" class="history-btn history-btn-primary"
+                        id="history-search">
+                    <i class="fas fa-search"></i>
+                    Buscar
+                </button>
+
+                <button type="button" class="history-btn history-btn-secondary"
+                        id="history-clear">
+                    Limpiar
+                </button>
+            </div>
+        </div>
+
+        {{-- TABLA --}}
+        <div class="history-table-wrap">
+          <table id="history-table" data-datatable>
                 <thead>
                     <tr>
                         <th>PLACA / VEHÍCULO</th>
                         <th>UBICACIÓN</th>
-                        <th>ENTRADA</th>
+                        <th>INGRESO</th>
+                        <th>SALIDA</th>
+                        <th>TIEMPO</th>
                         <th>TICKET</th>
                         <th>ESTADO</th>
-                        <th>ACCIÓN</th>
+                        <th>TOTAL</th>
                     </tr>
                 </thead>
-                <tbody>
+
+                <tbody id="history-tbody">
                     <tr>
-                        <td colspan="6" class="empty">No hay vehículos para mostrar.</td>
+                        <td colspan="8" class="history-empty">
+                            Cargando movimientos...
+                        </td>
                     </tr>
                 </tbody>
             </table>
         </div>
-        <div class="table-footer">
-            <span>0 registros · Datos de demostración</span>
-            <span class="page-number">1</span>
-        </div>
     </section>
 @endsection
-
-

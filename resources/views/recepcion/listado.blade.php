@@ -104,30 +104,13 @@
         <div class="card-header">
             <div class="card-title">Vehículos en parqueo</div>
 
-            <div class="table-toolbar">
-    <select id="vehicle-per-page" aria-label="Registros por página">
-        <option value="5" selected>5</option>
-        <option value="10">10</option>
-        <option value="25">25</option>
-        <option value="50">50</option>
-        <option value="100">100</option>
-    </select>
-
-    <input
-        class="search"
-        id="vehicle-search"
-        placeholder="Buscar placa o vehículo..."
-        aria-label="Buscar placa"
-    >
-
-    {{-- <button class="text-button" data-action="history">
-        Ver historial
-    </button> --}}
+            <div class="card-meta">
+    Vehículos actualmente registrados
 </div>
         </div>
 
         <div class="table-wrap">
-            <table>
+           <table id="reception-vehicles-table" data-datatable>
                 <thead>
                     <tr>
                         <th>PLACA / VEHÍCULO</th>
@@ -148,11 +131,6 @@
                 </tbody>
             </table>
         </div>
-
-        <div class="table-footer">
-    <span id="reception-record-count">0 registros</span>
-    <div id="reception-pagination"></div>
-</div>
     </section>
 @endsection
 
@@ -698,13 +676,7 @@ body .card:has(#reception-vehicles) .card-title {
     font-size: 13px;
 }
 
-#vehicle-search {
-    height: 32px;
-    min-height: 32px;
-    padding: 5px 9px;
-    font-size: 11px;
-    max-width: 210px;
-}
+
 
 body .card:has(#reception-vehicles) .text-button {
     font-size: 11px;
@@ -758,14 +730,7 @@ body .card:has(#reception-vehicles) .table-footer {
     gap: 10px;
 }
 
-#vehicle-per-page {
-    height: 32px;
-    min-height: 32px;
-    padding: 4px 8px;
-    font-size: 11px;
-    border: 1px solid #e5e7eb;
-    border-radius: 6px;
-}
+
 
 #reception-pagination {
     display: flex;

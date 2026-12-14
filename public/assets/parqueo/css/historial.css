@@ -1,0 +1,353 @@
+/* =========================================================
+   HISTORIAL DE PARQUEO
+   Estilos exclusivos del módulo
+   ========================================================= */
+
+#app[data-module="historial"] {
+    --history-border: #e5e7eb;
+    --history-muted: #64748b;
+    --history-text: #1e293b;
+    --history-primary: #2563eb;
+    --history-surface: #ffffff;
+}
+
+/* Encabezado */
+
+#app[data-module="historial"] .history-page {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+#app[data-module="historial"] .history-card {
+    background: var(--history-surface);
+    border: 1px solid var(--history-border);
+    border-radius: 12px;
+    overflow: hidden;
+}
+
+#app[data-module="historial"] .history-card-header {
+    padding: 18px 20px;
+    border-bottom: 1px solid var(--history-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+#app[data-module="historial"] .history-card-title {
+    margin: 0;
+    color: var(--history-text);
+    font-size: 16px;
+    font-weight: 700;
+}
+
+/* Pestañas */
+
+#app[data-module="historial"] .history-tabs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 12px 20px 0;
+    border-bottom: 1px solid var(--history-border);
+    overflow-x: auto;
+}
+
+#app[data-module="historial"] .history-tab {
+    appearance: none;
+    border: 0;
+    border-bottom: 3px solid transparent;
+    background: transparent;
+    color: var(--history-muted);
+    padding: 12px 16px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color .2s, border-color .2s, background .2s;
+}
+
+#app[data-module="historial"] .history-tab:hover {
+    color: var(--history-primary);
+    background: #f8fafc;
+}
+
+#app[data-module="historial"] .history-tab.active {
+    color: var(--history-primary);
+    border-bottom-color: var(--history-primary);
+}
+
+/* Filtros */
+
+#app[data-module="historial"] .history-filters {
+    padding: 20px;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(150px, 1fr));
+    gap: 16px;
+    align-items: end;
+}
+
+#app[data-module="historial"] .history-filter {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    min-width: 0;
+}
+
+#app[data-module="historial"] .history-filter label {
+    color: var(--history-text);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+#app[data-module="historial"] .history-filter input,
+#app[data-module="historial"] .history-filter select {
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 11px;
+    border: 1px solid #cbd5e1;
+    border-radius: 7px;
+    background: #fff;
+    color: var(--history-text);
+    font: inherit;
+    font-size: 13px;
+    outline: none;
+    transition: border-color .2s, box-shadow .2s;
+}
+
+#app[data-module="historial"] .history-filter input:focus,
+#app[data-module="historial"] .history-filter select:focus {
+    border-color: var(--history-primary);
+    box-shadow: 0 0 0 3px rgb(37 99 235 / 10%);
+}
+
+#app[data-module="historial"] .history-filter-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+#app[data-module="historial"] .history-btn {
+    min-height: 39px;
+    padding: 8px 15px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background .2s, border-color .2s;
+}
+
+#app[data-module="historial"] .history-btn-primary {
+    color: #fff;
+    background: var(--history-primary);
+}
+
+#app[data-module="historial"] .history-btn-primary:hover {
+    background: #1d4ed8;
+}
+
+#app[data-module="historial"] .history-btn-secondary {
+    color: #334155;
+    background: #fff;
+    border-color: #cbd5e1;
+}
+
+#app[data-module="historial"] .history-btn-secondary:hover {
+    background: #f8fafc;
+}
+
+/* Tabla */
+
+#app[data-module="historial"] .history-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+}
+
+#app[data-module="historial"] #history-table {
+    width: 100%;
+    min-width: 950px;
+    border-collapse: collapse;
+    border-spacing: 0;
+}
+
+#app[data-module="historial"] #history-table thead th {
+    padding: 13px 14px;
+    background: #f8fafc;
+    border-top: 1px solid var(--history-border);
+    border-bottom: 1px solid var(--history-border);
+    color: #475569;
+    font-size: 11px;
+    font-weight: 700;
+    text-align: left;
+    white-space: nowrap;
+}
+
+#app[data-module="historial"] #history-table tbody td {
+    padding: 13px 14px;
+    border-bottom: 1px solid #edf0f4;
+    color: #334155;
+    font-size: 13px;
+    vertical-align: middle;
+}
+
+#app[data-module="historial"] #history-table tbody tr:hover {
+    background: #f8fafc;
+}
+
+#app[data-module="historial"] #history-table .history-empty {
+    padding: 35px 15px;
+    color: var(--history-muted);
+    text-align: center;
+}
+
+/* Placa y ubicación */
+
+#app[data-module="historial"] .history-plate {
+    color: var(--history-text);
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+#app[data-module="historial"] .history-secondary {
+    display: block;
+    margin-top: 3px;
+    color: var(--history-muted);
+    font-size: 11px;
+}
+
+#app[data-module="historial"] .history-location {
+    white-space: nowrap;
+}
+
+/* Estados */
+
+#app[data-module="historial"] .history-status {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 5px 9px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+#app[data-module="historial"] .history-status-active {
+    color: #166534;
+    background: #dcfce7;
+}
+
+#app[data-module="historial"] .history-status-paid {
+    color: #1d4ed8;
+    background: #dbeafe;
+}
+
+#app[data-module="historial"] .history-status-finished {
+    color: #475569;
+    background: #e2e8f0;
+}
+
+#app[data-module="historial"] .history-status-cancelled {
+    color: #b45309;
+    background: #fef3c7;
+}
+
+/* Total */
+
+#app[data-module="historial"] .history-total {
+    color: var(--history-text);
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+/* Pie de tabla */
+
+#app[data-module="historial"] .history-table-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 14px 20px;
+    color: var(--history-muted);
+    font-size: 12px;
+}
+
+#app[data-module="historial"] .history-pagination {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+#app[data-module="historial"] .history-pagination button {
+    min-width: 31px;
+    height: 31px;
+    padding: 0 8px;
+    border: 1px solid var(--history-border);
+    border-radius: 6px;
+    background: #fff;
+    color: #475569;
+    cursor: pointer;
+}
+
+#app[data-module="historial"] .history-pagination button.active {
+    border-color: var(--history-primary);
+    background: var(--history-primary);
+    color: #fff;
+}
+
+#app[data-module="historial"] .history-pagination button:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+}
+
+/* Mensajes */
+
+#app[data-module="historial"] .history-message {
+    padding: 18px 20px;
+    color: var(--history-muted);
+    font-size: 13px;
+    text-align: center;
+}
+
+#app[data-module="historial"] .history-error {
+    color: #b91c1c;
+}
+
+/* Adaptación a pantallas pequeñas */
+
+@media (max-width: 1000px) {
+    #app[data-module="historial"] .history-filters {
+        grid-template-columns: repeat(2, minmax(140px, 1fr));
+    }
+}
+
+@media (max-width: 600px) {
+    #app[data-module="historial"] .history-filters {
+        grid-template-columns: 1fr;
+        padding: 15px;
+    }
+
+    #app[data-module="historial"] .history-card-header {
+        padding: 15px;
+    }
+
+    #app[data-module="historial"] .history-tabs {
+        padding-left: 12px;
+        padding-right: 12px;
+    }
+
+    #app[data-module="historial"] .history-tab {
+        padding: 11px 12px;
+        font-size: 12px;
+    }
+
+    #app[data-module="historial"] .history-table-footer {
+        padding: 12px 15px;
+    }
+}

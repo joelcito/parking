@@ -46,67 +46,107 @@ class ParkingController extends Controller
             $datos['tarifasVehiculos'] = $tarifarioService->listarActivosPorTipo('vehiculo');
             $datos['tarifasMotocicletas'] = $tarifarioService->listarActivosPorTipo('motocicleta');
         }
-        if ($module === 'cobros') {
-            $busqueda = trim($request->query('search', ''));
+       
 
-            $porPagina = (int) $request->query('per_page', 5);
-            $porPagina = in_array($porPagina, [5, 10, 25, 50, 100], true)
-                ? $porPagina
-                : 5;
 
-            $paginador = Recepcion::with([
-                'auto.persona',
-                'espacio.piso',
-            ])
-                ->where('estado', 'activo')
-                ->whereHas('auto', function ($query) use ($busqueda) {
-                    $query->whereIn('categoria_parqueo', [
-                        'cliente',
-                        'propietario',
-                        'administrativo',
-                    ]);
+if ($module === 'cobros') {
+    $busqueda = trim($request->query('search', ''));
 
-                    if ($busqueda !== '') {
-                        $query->where('placa', 'ILIKE', "%{$busqueda}%");
-                    }
-                })
-                ->orderBy('fecha_hora_ingreso')
-                ->paginate($porPagina);
+    $porPagina = (int) $request->query('per_page', 5);
+    $porPagina = in_array($porPagina, [5, 10, 25, 50, 100], true)
+        ? $porPagina
+        : 5;
 
-            $datos['recepciones'] = $paginador;
+    $query = Recepcion::with([
+    'auto.persona',
+    'espacio.piso',
+])
+    ->whereHas('auto', function ($query) use ($busqueda) {
+            $query->whereIn('categoria_parqueo', [
+                'cliente',
+                'propietario',
+                'administrativo',
+            ]);
 
-            if ($request->ajax()) {
-                $recepciones = $paginador->getCollection()->map(function ($recepcion) {
-                    return [
-                        'id' => $recepcion->id,
-                        'placa' => $recepcion->auto->placa,
-                        'tipo' => $recepcion->auto->tipo,
-                        'categoria_parqueo' => $recepcion->auto->categoria_parqueo,
-                        'piso' => $recepcion->espacio->piso->nombre,
-                        'espacio' => $recepcion->espacio->codigo,
-                        'fecha_hora_ingreso' => $recepcion->fecha_hora_ingreso->format('d/m/Y H:i'),
-                        'numero_ticket' => str_pad(
-                            (string) $recepcion->numero_ticket,
-                            6,
-                            '0',
-                            STR_PAD_LEFT
-                        ),
-                    ];
-                });
-
-                return response()->json([
-                    'recepciones' => $recepciones,
-                    'paginacion' => [
-                        'pagina_actual' => $paginador->currentPage(),
-                        'ultima_pagina' => $paginador->lastPage(),
-                        'por_pagina' => $paginador->perPage(),
-                        'total' => $paginador->total(),
-                        'desde' => $paginador->firstItem(),
-                        'hasta' => $paginador->lastItem(),
-                    ],
-                ]);
+            if ($busqueda !== '') {
+                $query->where('placa', 'ILIKE', "%{$busqueda}%");
             }
-        }
+        })
+        ->orderBy('fecha_hora_ingreso');
+
+$formatearRecepciones = function ($coleccion) {
+    $facturas = Factura::whereIn(
+        'recepcion_id',
+        $coleccion->pluck('id')
+    )->get()->keyBy('recepcion_id');
+
+    return $coleccion->map(function ($recepcion) use ($facturas) {
+        $factura = $facturas->get($recepcion->id);
+
+        return [
+            'id' => $recepcion->id,
+            'placa' => $recepcion->auto?->placa,
+            'tipo' => $recepcion->auto?->tipo,
+            'categoria_parqueo' => $recepcion->auto?->categoria_parqueo,
+            'piso' => $recepcion->espacio?->piso?->nombre,
+            'espacio' => $recepcion->espacio?->codigo,
+            'fecha_hora_ingreso' => $recepcion->fecha_hora_ingreso->format('d/m/Y H:i'),
+            'numero_ticket' => str_pad(
+                (string) $recepcion->numero_ticket,
+                6,
+                '0',
+                STR_PAD_LEFT
+            ),
+
+            // Estado de la recepción.
+            'estado' => $recepcion->estado,
+
+            // Información de cobro y facturación.
+            'factura' => $factura ? [
+                'id' => $factura->id,
+                'estado' => $factura->estado,
+                'estado_facturacion' => $factura->estado_facturacion,
+                'monto_total' => $factura->monto_total,
+                'fecha_pago' => $factura->fecha_pago,
+                'numero' => $factura->numero,
+            ] : null,
+        ];
+    })->values();
+};
+
+
+    // AJAX: devolver todos los vehículos activos.
+    if ($request->ajax() && $request->boolean('all')) {
+    $recepciones = $query->get();
+
+    return response()->json([
+        'recepciones' => $formatearRecepciones($recepciones),
+    ]);
+}
+
+    // Carga normal: paginación Laravel.
+    $paginador = $query->paginate($porPagina);
+
+    $datos['recepciones'] = $paginador;
+
+   if ($request->ajax()) {
+    return response()->json([
+        'recepciones' => $formatearRecepciones(
+            $paginador->getCollection()
+        ),
+
+        'paginacion' => [
+            'pagina_actual' => $paginador->currentPage(),
+            'ultima_pagina' => $paginador->lastPage(),
+            'por_pagina' => $paginador->perPage(),
+            'total' => $paginador->total(),
+            'desde' => $paginador->firstItem(),
+            'hasta' => $paginador->lastItem(),
+        ],
+    ]);
+}
+}
+
 
         if ($module === 'facturas') {
             $busqueda = trim($request->query('search', ''));
@@ -178,50 +218,78 @@ class ParkingController extends Controller
             ];
         }
 
-        if ($module === 'pisos') {
-            $pisos = Piso::with([
-                'espacios' => fn ($query) => $query->orderBy('codigo'),
-            ])
-                ->orderBy('id')
-                ->get();
+        
+if ($module === 'pisos') {
+    $pisos = Piso::with([
+        'espacios' => fn ($query) => $query->orderBy('codigo'),
+    ])
+        ->orderBy('id')
+        ->get();
 
-            $espaciosOcupadosPorAsignacion = AsignacionEspacio::where('estado', true)
-                ->whereNull('fecha_fin')
-                ->pluck('espacio_id')
-                ->all();
+    // Asignaciones permanentes activas
+    $espaciosOcupadosPorAsignacion = AsignacionEspacio::where('estado', true)
+        ->whereNull('fecha_fin')
+        ->pluck('espacio_id')
+        ->unique()
+        ->all();
 
-            $espacios = $pisos->flatMap(
-                fn ($piso) => $piso->espacios
-            );
+    // Todos los espacios registrados
+    $espacios = $pisos->flatMap(
+        fn ($piso) => $piso->espacios
+    );
 
-            $ocupados = $espacios->filter(
-                fn ($espacio) => $espacio->estado === 'ocupado'
-                    || in_array($espacio->id, $espaciosOcupadosPorAsignacion)
-            )->count();
+    // IDs ocupados por asignaciones activas
+    $idsOcupados = $espaciosOcupadosPorAsignacion;
 
-            $disponibles = $espacios->filter(
-                fn ($espacio) => $espacio->estado === 'disponible'
-                    && ! in_array($espacio->id, $espaciosOcupadosPorAsignacion)
-            )->count();
+    // Disponibles: estado disponible y sin asignación activa
+    $disponibles = $espacios->filter(
+        fn ($espacio) =>
+            $espacio->estado === 'disponible'
+            && !in_array($espacio->id, $idsOcupados)
+    )->count();
 
-            $datos['pisos'] = $pisos;
+    // Ocupados: estado ocupado o asignación activa
+    $ocupados = $espacios->filter(
+        fn ($espacio) =>
+            $espacio->estado === 'ocupado'
+            || in_array($espacio->id, $idsOcupados)
+    )->count();
 
-            $datos['espaciosOcupadosPorAsignacion'] = $espaciosOcupadosPorAsignacion;
+    // Reservados: exclusivamente estado reservado
+    $reservados = $espacios
+        ->where('estado', 'reservado')
+        ->count();
 
-            $reservados = $espacios->whereIn('estado', [
-                'mantenimiento',
-                'inactivo',
-            ])->count();
+    // Mantenimiento
+    $mantenimiento = $espacios
+        ->where('estado', 'mantenimiento')
+        ->count();
 
-            $datos['resumen'] = [
-                'capacidad_total' => $pisos->sum('capacidad'),
-                'espacios_totales' => $espacios->count(),
-                'disponibles' => $disponibles,
-                'ocupados' => $ocupados,
-                'reservados' => $reservados,
-                'vehiculos_estacionados' => Recepcion::where('estado', 'activo')->count(),
-            ];
-        }
+    // Inactivos
+    $inactivos = $espacios
+        ->where('estado', 'inactivo')
+        ->count();
+
+    // Recepciones activas
+    $vehiculosEstacionados = Recepcion::where('estado', 'activo')
+        ->count();
+
+    $datos['pisos'] = $pisos;
+
+    $datos['espaciosOcupadosPorAsignacion'] = $idsOcupados;
+
+    $datos['resumen'] = [
+        'capacidad_total' => $pisos->sum('capacidad'),
+        'espacios_totales' => $espacios->count(),
+        'disponibles' => $disponibles,
+        'ocupados' => $ocupados,
+        'reservados' => $reservados,
+        'mantenimiento' => $mantenimiento,
+        'inactivos' => $inactivos,
+        'vehiculos_estacionados' => $vehiculosEstacionados,
+    ];
+}
+
 
         if ($module === 'personas') {
             $datos['personas'] = Persona::with('autos')

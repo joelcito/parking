@@ -1,6 +1,6 @@
 <template id="demo-charge">
     <div class="modal-header">
-        <h2>Cobrar estacionamiento</h2>
+        <h2 id="charge-modal-title">Cobrar estacionamiento</h2>
         <button class="close" data-action="close" aria-label="Cerrar">×</button>
     </div>
 
@@ -33,6 +33,7 @@
 
         <form id="charge-form" data-verify-nit-url="{{ route('cobros.verificar-nit') }}">
             <input type="hidden" name="recepcion_id" id="charge-recepcion-id">
+            <input type="hidden" name="factura_id" id="charge-factura-id">
 
             <label>
                 <input
@@ -80,6 +81,17 @@
                 <span id="charge-total">Bs 0,00</span>
             </div>
 
+            <div class="form-group">
+            <label for="charge-requires-invoice">
+                ¿El cliente requiere factura?
+            </label>
+            <select id="charge-requires-invoice" class="input">
+                <option value="1" selected>Con factura</option>
+                <option value="0">Sin factura</option>
+            </select>
+        </div>
+
+        <div id="charge-fiscal-fields">
             <h3>Datos de facturación</h3>
 
             <div class="charge-billing-grid">
@@ -123,12 +135,7 @@
                         <option value="offline">Fuera de línea</option>
                     </select>
                 </div>
-                <div class="charge-billing-field">
-                    <label for="payment">Método de pago</label>
-                    <select class="js-select2" id="payment" name="metodo_pago" required>
-                        <option value="">Cargando métodos de pago SIAT…</option>
-                    </select>
-                </div>
+                
             </div>
             <div class="charge-billing-extras">
                 <div id="charge-card-section" hidden>
@@ -176,8 +183,19 @@
 
             </div>
 
-            <button class="button primary full" type="submit">
-                Confirmar cobro y emitir factura
+</div>
+<div class="charge-billing-field">
+                    <label for="payment">Método de pago</label>
+                    <select class="js-select2" id="payment" name="metodo_pago" required>
+                        <option value="">Cargando métodos de pago SIAT…</option>
+                    </select>
+                </div>
+            <button
+                class="button primary full"
+                type="submit"
+                id="charge-submit-button"
+            >
+                Confirmar cobro
             </button>
         </form>
     </div>

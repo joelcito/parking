@@ -14,6 +14,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use App\Models\Factura;
 
 class RecepcionController extends Controller
 {
@@ -24,9 +25,52 @@ class RecepcionController extends Controller
         private readonly RecepcionService $recepcionService
     ) {}
 
+
+// public function index(Request $request): JsonResponse
+// {
+//     $pisos = $this->pisoService->listarActivos()
+//         ->map(fn ($piso) => [
+//             'id' => $piso->id,
+//             'nombre' => $piso->nombre,
+//             'capacidad' => $piso->capacidad,
+//         ]);
+
+//     $recepciones = Recepcion::with([
+//         'auto',
+//         'espacio.piso',
+//         'usuarioRecepcion',
+//     ])
+//         ->where('estado', 'activo')
+//         ->orderByDesc('fecha_hora_ingreso')
+//         ->get()
+//         ->map(fn ($recepcion) => [
+//             'id' => $recepcion->id,
+//             'numero_ticket' => $recepcion->numero_ticket,
+//             'fecha_hora_ingreso' => $recepcion->fecha_hora_ingreso,
+//             'categoria_parqueo' => $recepcion->auto?->categoria_parqueo,
+//             'estado' => $recepcion->estado,
+//             'auto' => [
+//                 'placa' => $recepcion->auto?->placa,
+//                 'tipo' => $recepcion->auto?->tipo,
+//             ],
+//             'espacio' => [
+//                 'codigo' => $recepcion->espacio?->codigo,
+//                 'piso' => [
+//                     'nombre' => $recepcion->espacio?->piso?->nombre,
+//                 ],
+//             ],
+//         ])
+//         ->values();
+
+//     return response()->json([
+//         'pisos' => $pisos,
+//         'recepciones' => $recepciones,
+//         'total_vehiculos' => $recepciones->count(),
+//     ]);
+// }
+
  
-    
-     
+
 public function index(Request $request): JsonResponse
 {
     $pisos = $this->pisoService->listarActivos()
@@ -36,63 +80,64 @@ public function index(Request $request): JsonResponse
             'capacidad' => $piso->capacidad,
         ]);
 
-    $busqueda = trim($request->query('search', ''));
+    // Obtener todas las recepciones, activas y finalizadas.
+    $recepciones = Recepcion::with([
+        'auto',
+        'espacio.piso',
+        'usuarioRecepcion',
+    ])
+        ->orderByDesc('fecha_hora_ingreso')
+        ->get();
 
-$porPagina = (int) $request->query('per_page', 5);
+    // Recuperar las facturas asociadas a estas recepciones.
+    $facturas = Factura::whereIn(
+        'recepcion_id',
+        $recepciones->pluck('id')
+    )
+        ->get()
+        ->keyBy('recepcion_id');
 
-$porPagina = in_array($porPagina, [5, 10, 25, 50, 100], true)
-    ? $porPagina
-    : 5;
-$totalVehiculos = Recepcion::where('estado', 'activo')->count();
-$paginador = Recepcion::with([
-    'auto',
-    'espacio.piso',
-    'usuarioRecepcion',
-])
-    ->where('estado', 'activo')
-    ->when($busqueda !== '', function ($query) use ($busqueda) {
-        $query->whereHas('auto', function ($auto) use ($busqueda) {
-            $auto->where('placa', 'ILIKE', "%{$busqueda}%")
-                ->orWhere('tipo', 'ILIKE', "%{$busqueda}%");
-        });
-    })
-    ->orderByDesc('fecha_hora_ingreso')
-    ->paginate($porPagina);
+    $recepciones = $recepciones
+        ->map(function ($recepcion) use ($facturas) {
+            $factura = $facturas->get($recepcion->id);
 
-    $recepciones = $paginador->getCollection()
-        ->map(fn ($recepcion) => [
-            'id' => $recepcion->id,
-            'numero_ticket' => $recepcion->numero_ticket,
-            'fecha_hora_ingreso' => $recepcion->fecha_hora_ingreso,
-            'categoria_parqueo' => $recepcion->auto?->categoria_parqueo,
-            'estado' => $recepcion->estado,
-            'auto' => [
-                'placa' => $recepcion->auto?->placa,
-                'tipo' => $recepcion->auto?->tipo,
-            ],
-            'espacio' => [
-                'codigo' => $recepcion->espacio?->codigo,
-                'piso' => [
-                    'nombre' => $recepcion->espacio?->piso?->nombre,
+            return [
+                'id' => $recepcion->id,
+                'numero_ticket' => $recepcion->numero_ticket,
+                'fecha_hora_ingreso' => $recepcion->fecha_hora_ingreso,
+                'categoria_parqueo' => $recepcion->auto?->categoria_parqueo,
+                'estado' => $recepcion->estado,
+
+                'auto' => [
+                    'placa' => $recepcion->auto?->placa,
+                    'tipo' => $recepcion->auto?->tipo,
                 ],
-            ],
-        ]);
+
+                'espacio' => [
+                    'codigo' => $recepcion->espacio?->codigo,
+                    'piso' => [
+                        'nombre' => $recepcion->espacio?->piso?->nombre,
+                    ],
+                ],
+
+                // Información del cobro y facturación.
+                'factura' => $factura ? [
+                    'id' => $factura->id,
+                    'estado' => $factura->estado,
+                    'estado_facturacion' => $factura->estado_facturacion,
+                    'monto_total' => $factura->monto_total,
+                    'fecha_pago' => $factura->fecha_pago,
+                ] : null,
+            ];
+        })
+        ->values();
 
     return response()->json([
         'pisos' => $pisos,
         'recepciones' => $recepciones,
-        'total_vehiculos' => $totalVehiculos,
-        'paginacion' => [
-            'pagina_actual' => $paginador->currentPage(),
-            'ultima_pagina' => $paginador->lastPage(),
-            'por_pagina' => $paginador->perPage(),
-            'total' => $paginador->total(),
-            'desde' => $paginador->firstItem(),
-            'hasta' => $paginador->lastItem(),
-        ],
+        'total_vehiculos' => $recepciones->count(),
     ]);
 }
-
 
     public function espaciosDisponibles(Request $request): JsonResponse
     {
@@ -179,69 +224,69 @@ public function consultarPorPlaca(Request $request): JsonResponse
         preg_replace('/\s+/', '', trim($validated['placa']))
     );
 
+    // Buscar si la matrícula tiene una recepción activa.
     $auto = Auto::withTrashed()
         ->where('placa', $placa)
         ->first();
 
-    if (!$auto) {
+    $recepcionActiva = $auto
+        ? $this->recepcionService->obtenerRecepcionActivaDelAuto($auto->id)
+        : null;
+
+    // Buscar si la matrícula está asociada a un espacio reservado u ocupado.
+    $espacio = Espacio::with('piso:id,nombre')
+        ->whereRaw(
+            "UPPER(REPLACE(placa_reservada, ' ', '')) = ?",
+            [$placa]
+        )
+        ->whereIn('estado', ['reservado', 'ocupado'])
+        ->whereHas('piso', function ($query) {
+            $query->where('estado', true);
+        })
+        ->first();
+
+    // Si tiene recepción activa, está ocupando el parqueo.
+    if ($recepcionActiva) {
         return response()->json([
-            'existe' => false,
-            'message' => 'Vehículo no registrado. Se registrará como nuevo.',
+            'placa' => $placa,
+            'ya_en_parqueo' => true,
+            'reservado' => false,
+            'bloqueado' => true,
+            'message' => 'Este vehículo ya se encuentra en el parqueo.',
         ]);
     }
 
-    if ($auto->trashed() || !$auto->estado) {
+    // Si tiene un espacio reservado u ocupado asociado a su matrícula.
+    if ($espacio) {
+        $reservado = $espacio->estado === 'reservado';
+
         return response()->json([
-            'message' => 'El vehículo está deshabilitado o eliminado.',
-        ], 422);
+            'placa' => $placa,
+            'ya_en_parqueo' => !$reservado,
+            'reservado' => $reservado,
+            'bloqueado' => true,
+            'espacio' => [
+                'id' => $espacio->id,
+                'codigo' => $espacio->codigo,
+                'tipo' => $espacio->tipo,
+                'piso_id' => $espacio->piso_id,
+                'piso' => $espacio->piso?->nombre,
+                'estado' => $espacio->estado,
+            ],
+            'message' => $reservado
+                ? 'Esta matrícula tiene un espacio reservado.'
+                : 'Esta matrícula ya tiene un espacio ocupado.',
+        ]);
     }
 
-    $recepcionActiva = $this->recepcionService
-        ->obtenerRecepcionActivaDelAuto($auto->id);
-
-    $esPermanente = $auto->categoria_parqueo === 'propietario';
-
-    $respuesta = [
-        'existe' => true,
-        'ya_en_parqueo' => $recepcionActiva !== null,
-        'auto' => [
-            'id' => $auto->id,
-            'placa' => $auto->placa,
-            'tipo' => $auto->tipo,
-            'categoria_parqueo' => $auto->categoria_parqueo,
-        ],
-        'asignacion_permanente' => null,
-    ];
-
-    if ($esPermanente) {
-        $asignacion = $auto->asignacionesEspacios()
-            ->with('espacio.piso')
-            ->where('estado', true)
-            ->whereNull('fecha_fin')
-            ->first();
-
-        if (!$asignacion || !$asignacion->espacio) {
-            return response()->json([
-                'message' => 'El vehículo no tiene una asignación permanente activa.',
-            ], 422);
-        }
-
-        if (!$asignacion->espacio->piso?->estado) {
-            return response()->json([
-                'message' => 'El piso de la asignación permanente está deshabilitado.',
-            ], 422);
-        }
-
-        $respuesta['asignacion_permanente'] = [
-            'espacio_id' => $asignacion->espacio->id,
-            'codigo' => $asignacion->espacio->codigo,
-            'estado' => $asignacion->espacio->estado,
-            'piso_id' => $asignacion->espacio->piso_id,
-            'piso' => $asignacion->espacio->piso->nombre,
-        ];
-    }
-
-    return response()->json($respuesta);
+    // No está ocupada ni reservada: puede continuar con el ingreso.
+    return response()->json([
+        'placa' => $placa,
+        'ya_en_parqueo' => false,
+        'reservado' => false,
+        'bloqueado' => false,
+        'message' => 'Matrícula disponible para registrar el ingreso.',
+    ]);
 }
    
     public function store(Request $request): JsonResponse

@@ -528,3 +528,82 @@
     }
 }
 
+/* =========================================
+   TICKET DE SALIDA - IMPRESIÓN TÉRMICA
+========================================= */
+
+.ticket-salida-print {
+    width: 58mm;
+    max-width: 100%;
+    margin: 0 auto;
+    padding: 3mm;
+    background: #fff;
+    color: #000;
+    font-family: Arial, sans-serif;
+    font-size: 10px;
+    line-height: 1.3;
+}
+
+.ticket-salida-header {
+    text-align: center;
+    margin-bottom: 8px;
+}
+
+.ticket-salida-header strong {
+    display: block;
+    font-size: 15px;
+}
+
+.ticket-salida-header span {
+    font-size: 9px;
+}
+
+.ticket-salida-line {
+    display: flex;
+    justify-content: space-between;
+    gap: 5px;
+    margin: 4px 0;
+}
+
+.ticket-salida-line strong {
+    text-align: right;
+}
+
+.ticket-salida-separator {
+    border-top: 1px dashed #000;
+    margin: 7px 0;
+}
+
+.ticket-salida-total {
+    display: flex;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: bold;
+    margin: 8px 0;
+}
+
+.ticket-salida-footer {
+    text-align: center;
+    margin-top: 10px;
+}
+
+.ticket-salida-footer strong,
+.ticket-salida-footer span,
+.ticket-salida-footer small {
+    display: block;
+    margin-top: 3px;
+}
+
+.ticket-salida-footer small {
+    font-size: 8px;
+}
+
+/* Impresión térmica */
+@media print {
+    .ticket-salida-print {
+        width: 58mm;
+        max-width: 58mm;
+        margin: 0;
+        padding: 2mm;
+    }
+}

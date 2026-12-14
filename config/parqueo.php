@@ -7,12 +7,12 @@ return [
         'recepcion' => 'Recepción',
         'cobros' => 'Cobros y salidas',
         'cajas' => 'Cajas',
-       // 'historial' => 'Historial de parqueo',
+        'historial' => 'Historial de parqueo',
         'facturas' => 'Facturación',
     ],
     'ESTACIONAMIENTO' => [
         'pisos' => 'Pisos y lugares',
-        'barreras' => 'Control de barreras',
+       // 'barreras' => 'Control de barreras',
         'tarifario' => 'Tarifario',
     ],
     'ADMINISTRACIÓN' => [
@@ -32,12 +32,12 @@ return [
             'recepcion' => 'Recepción',
             'cobros' => 'Cobros y salidas',
             'cajas' => 'Cajas',
-           // 'historial' => 'Historial de parqueo',
+            'historial' => 'Historial de parqueo',
             'facturas' => 'Facturación',
         ],
         'ESTACIONAMIENTO' => [
             'pisos' => 'Pisos y lugares',
-            'barreras' => 'Control de barreras',
+           // 'barreras' => 'Control de barreras',
             'tarifario' => 'Tarifario',
         ],
         'ADMINISTRACIÓN' => [

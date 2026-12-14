@@ -27,7 +27,12 @@
             </div>
             <p>Conserva este ticket para realizar tu salida. Apertura de barrera simulada.</p>
             <div class="modal-actions">
-                <button class="button primary" data-action="print">Imprimir</button>
+                <button
+                    type="button"
+                    id="ticket-salida-print-button"
+                    class="button primary">
+                    Imprimir
+                </button>
                 <button class="button " data-action="close">Listo</button>
             </div>
         </div>

@@ -20,6 +20,7 @@ use App\Http\Controllers\TarifarioController;
 use App\Http\Controllers\UsuarioController;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\HistorialController;
 
 Auth::routes([
     'register' => false,
@@ -33,8 +34,16 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/parqueo/facturas/{factura}/anular', [EstadoFacturaController::class, 'anular'])->name('facturas.anular');
     Route::post('/parqueo/facturas/{factura}/revertir', [EstadoFacturaController::class, 'revertir'])->name('facturas.revertir');
     Route::get('/parqueo/facturas/{factura}/verificar', [ImpresionFacturaController::class, 'verificar'])->name('facturas.verificar');
-    Route::get('/parqueo/facturas/{factura}/imprimir/{formato}', [ImpresionFacturaController::class, 'mostrar'])
-        ->whereIn('formato', ['carta', 'rollo'])->name('facturas.imprimir');
+    Route::get('/parqueo/facturas/{factura}/imprimir/{formato}', [ImpresionFacturaController::class, 'mostrar'])->whereIn('formato', ['carta', 'rollo'])->name('facturas.imprimir');
+Route::get(
+    '/parqueo/facturas/{factura}/preparar-emision',
+    [CobroController::class, 'prepararEmisionFactura']
+)->name('facturas.preparar-emision');
+
+    // Facturas pendientes de emisión
+    Route::get('/parqueo/facturas/pendientes', [CobroController::class, 'facturasPendientes'])->name('facturas.pendientes');
+    Route::post('/parqueo/facturas/{factura}/emitir', [CobroController::class, 'emitirFacturaPendiente'])->name('facturas.emitir-pendiente');
+
 
     Route::redirect('/', '/parqueo/recepcion');
     Route::redirect('/home', '/parqueo/recepcion')->name('home');
@@ -189,6 +198,13 @@ Route::middleware('auth')->group(function (): void {
             Route::get('/{recepcion}/calcular', 'calcular')->name('calcular');
             Route::post('/{recepcion}/confirmar', 'confirmar')->name('confirmar');
             Route::patch('/{recepcion}/salida-sin-cobro', 'registrarSalidaSinCobro')->name('salida.sin-cobro');
+            Route::patch('/{recepcion}/salir-sin-cobro-tolerancia', 'cancelarDentroTolerancia')->name('salida.sin-cobro-tolerancia');
         });
+
+       // Datos del historial de parqueo
+Route::get(
+    '/parqueo/historial/datos',
+    [HistorialController::class, 'index']
+)->name('parqueo.historial.datos');
 
 });

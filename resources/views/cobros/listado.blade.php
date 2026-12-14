@@ -1,10 +1,10 @@
 @extends('layouts.app')
 
 @section('page-actions')
-    <button class="button" data-action="lost">
+    {{-- <button class="button" data-action="lost">
         @include('partials.icon', ['name' => 'receipt'])
         Ticket extraviado
-    </button>
+    </button> --}}
 @endsection
 
 @section('content')
@@ -14,27 +14,10 @@
     ])
 
     <section class="card">
-        <div class="card-header">
-            <div class="card-title">Vehículos pendientes de salida</div>
-            <div class="table-toolbar">
-    <input
-        type="search"
-        id="charge-search"
-        placeholder="Buscar por placa..."
-        class="search"
-    >
-
-    <select id="charge-per-page" aria-label="Registros por página">
-        <option value="10">10</option>
-        <option value="25">25</option>
-        <option value="50">50</option>
-        <option value="100">100</option>
-    </select>
-</div>
-        </div>
+        
 
         <div class="table-wrap">
-            <table id="charges-table">
+           <table id="charges-table" data-datatable aria-label="Vehículos pendientes de salida">
                 <thead>
                     <tr>
                         <th>PLACA / VEHÍCULO</th>
@@ -104,15 +87,6 @@
                 </tbody>
             </table>
         </div>
-
-        <div class="table-footer">
-    <div id="charge-record-count">
-        Mostrando 0 a 0 de 0 registros
-    </div>
-
-    <div id="charge-pagination"></div>
-</div>
-
     </section>
 @endsection
 
@@ -122,37 +96,3 @@
     @include('cobros.components.modal-invoice')
     @include('cobros.components.modal-lost')
 @endsection
-
-<style>
-#charge-pagination {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 5px;
-}
-
-.pagination-button {
-    padding: 5px 9px;
-    border: 1px solid #e5e7eb;
-    border-radius: 5px;
-    background: white;
-    font-size: 11px;
-    cursor: pointer;
-}
-
-.pagination-button.active {
-    background: #208468;
-    border-color: #208468;
-    color: white;
-}
-
-.pagination-button:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-}
-
-.pagination-dots {
-    font-size: 11px;
-    color: #9ca3af;
-}
-</style>

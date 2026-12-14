@@ -1,29 +1,27 @@
 (function ($) {
     'use strict';
-
     $(function () {
         const { notify, request, openModal, closeModal } = window.Parqueo;
-
         let $form = $();
         let recepcionActual = null;
         let consultaActual = null;
         let calculoValido = false;
+
+        let modoFormulario = 'cobro';
+let facturaPendienteActual = null;
+
         let consultaNit = null;
         let nitVerificado = null;
-
-        // Paginación
-        let paginaActual = 1;
-        let ultimaPagina = 1;
-        let temporizadorBusqueda = null;
-
         const urls = {
             listado: '/parqueo/cobros',
             calcular: id => `/parqueo/cobros/${id}/calcular`,
             confirmar: id => `/parqueo/cobros/${id}/confirmar`,
-            salidaSinCobro: id => `/parqueo/cobros/${id}/salida-sin-cobro`
+            salidaSinCobro: id => `/parqueo/cobros/${id}/salida-sin-cobro`,
+            salidaTolerancia: id => `/parqueo/cobros/${id}/salir-sin-cobro-tolerancia`,
+            prepararEmision: id => `/parqueo/facturas/${id}/preparar-emision`,
+            emitirFactura: id => `/parqueo/facturas/${id}/emitir`
         };
 
-        // Evitar insertar directamente texto recibido del servidor en HTML.
         function escaparHtml(valor) {
             return $('<div>').text(valor ?? '').html();
         }
@@ -37,10 +35,8 @@
 
         function formatoDuracion(minutos) {
             minutos = Number(minutos || 0);
-
             const horas = Math.floor(minutos / 60);
             const restantes = minutos % 60;
-
             return horas > 0
                 ? `${horas} h ${restantes} min`
                 : `${restantes} min`;
@@ -48,191 +44,189 @@
 
         function mostrarErrores(xhr) {
             const response = xhr.responseJSON;
-
             if (response?.errors) {
                 const mensajes = Object.values(response.errors).flat();
                 notify(mensajes.join('\n'), 'error');
                 return;
             }
-
             notify(
                 response?.message || 'No se pudo completar la operación.',
                 'error'
             );
         }
 
-        // Construir las filas de la tabla.
-        function mostrarRecepciones(recepciones) {
-            const $tbody = $('#charges-tbody');
 
-            if (!recepciones || recepciones.length === 0) {
-                $tbody.html(`
-                    <tr>
-                        <td colspan="6" style="text-align:center; padding:24px;">
-                            No hay vehículos pendientes de salida.
-                        </td>
-                    </tr>
-                `);
-                return;
-            }
+function imprimirComprobanteSalida(datos) {
+    if (!datos) {
+        notify(
+            'La operación se registró, pero el servidor no devolvió los datos del comprobante de salida.',
+            'warning'
+        );
+        return;
+    }
 
-            let html = '';
+    if (!window.Impresora) {
+        notify('No se cargó el módulo de impresión.', 'warning');
+        return;
+    }
 
-            recepciones.forEach(function (recepcion) {
-                const esCliente = recepcion.categoria_parqueo === 'cliente';
+    window.Impresora.imprimirSalida(datos)
+        .then(function () {
+            notify('Comprobante de salida enviado a la impresora.', 'success');
+        })
+        .catch(function (error) {
+            console.error('Error al imprimir comprobante de salida:', error);
 
-                const icono = recepcion.tipo === 'motocicleta'
-                    ? '🏍️'
-                    : '🚗';
-
-                const accion = esCliente
-                    ? `<button class="text-button" data-charge="${recepcion.id}">Cobrar</button>`
-                    : `<button class="text-button" data-exit-no-charge="${recepcion.id}">Registrar salida</button>`;
-
-                html += `
-                    <tr>
-                        <td>
-                            <span class="vehicle-cell">
-                                <span>${icono}</span>
-                                <span class="plate">${escaparHtml(recepcion.placa)}</span>
-                            </span>
-                        </td>
-
-                        <td>
-                            ${escaparHtml(recepcion.piso)}
-                            <span style="color:#b7bec8"> / </span>
-                            ${escaparHtml(recepcion.espacio)}
-                        </td>
-
-                        <td>${escaparHtml(recepcion.fecha_hora_ingreso)}</td>
-
-                        <td>TK-${escaparHtml(recepcion.numero_ticket)}</td>
-
-                        <td>
-                            <span class="badge">En parqueo</span>
-                        </td>
-
-                        <td>${accion}</td>
-                    </tr>
-                `;
-            });
-
-            $tbody.html(html);
-        }
-
-        // Actualizar contador y botones de paginación.
-        function actualizarPaginacion(datos) {
-            paginaActual = Number(datos.pagina_actual || 1);
-            ultimaPagina = Number(datos.ultima_pagina || 1);
-
-            $('#charge-record-count').text(
-                `Mostrando ${datos.desde || 0} a ${datos.hasta || 0} de ${datos.total || 0} registros`
+            notify(
+                'La salida se registró, pero no se pudo imprimir: ' +
+                (error.message || 'Error de impresión.'),
+                'warning'
             );
+        });
+}
 
-            if (ultimaPagina <= 1) {
-                $('#charge-pagination').empty();
-                return;
-            }
 
-            let paginas = [];
 
-            for (let i = 1; i <= ultimaPagina; i++) {
-                if (
-                    i === 1 ||
-                    i === ultimaPagina ||
-                    Math.abs(i - paginaActual) <= 1
-                ) {
-                    paginas.push(i);
-                }
-            }
+        
+function mostrarRecepciones(recepciones) {
+    const $tbody = $('#charges-tbody');
 
-            let html = `
-                <button type="button"
-                    class="pagination-button"
-                    data-page="${paginaActual - 1}"
-                    ${paginaActual <= 1 ? 'disabled' : ''}>
-                    Anterior
-                </button>
-            `;
+    if (!recepciones || recepciones.length === 0) {
+        $tbody.html(`
+            <tr>
+                <td colspan="6" style="text-align:center; padding:24px;">
+                    No hay recepciones registradas.
+                </td>
+            </tr>
+        `);
+        return;
+    }
 
-            let anterior = 0;
+    let html = '';
 
-            paginas.forEach(function (pagina) {
-                if (anterior && pagina - anterior > 1) {
-                    html += `<span class="pagination-dots">...</span>`;
-                }
+    recepciones.forEach(function (recepcion) {
+        const esCliente = recepcion.categoria_parqueo === 'cliente';
+        const estaActivo = recepcion.estado === 'activo';
+        const factura = recepcion.factura;
 
-                html += `
-                    <button type="button"
-                        class="pagination-button ${pagina === paginaActual ? 'active' : ''}"
-                        data-page="${pagina}">
-                        ${pagina}
+        const icono = recepcion.tipo === 'motocicleta'
+            ? '🏍️'
+            : '🚗';
+
+        let estadoTexto = '';
+        let accion = '';
+
+        if (estaActivo) {
+            estadoTexto = 'En parqueo';
+
+            accion = esCliente
+                ? `
+                    <button type="button" class="text-button btn-charge"
+                            data-charge="${recepcion.id}">
+                        <i class="fas fa-wallet"></i>
+                        <span>Cobrar</span>
+                    </button>
+                `
+                : `
+                    <button type="button" class="text-button btn-exit"
+                            data-exit-no-charge="${recepcion.id}">
+                        <i class="fas fa-sign-out-alt"></i>
+                        <span>Registrar salida</span>
                     </button>
                 `;
+        } else if (
+            factura &&
+            factura.estado === 'pagada' &&
+            factura.estado_facturacion === 'pendiente'
+        ) {
+           estadoTexto = 'Pagado · Pendiente de factura';
 
-                anterior = pagina;
-            });
-
-            html += `
-                <button type="button"
-                    class="pagination-button"
-                    data-page="${paginaActual + 1}"
-                    ${paginaActual >= ultimaPagina ? 'disabled' : ''}>
-                    Siguiente
+            accion = `
+                <button type="button" class="text-button btn-emit-invoice"
+                        data-emit-invoice="${factura.id}">
+                    <i class="fas fa-file-invoice"></i>
+                    <span>Emitir factura</span>
                 </button>
             `;
-
-            $('#charge-pagination').html(html);
+        } else if (
+            factura &&
+            factura.estado === 'pagada'
+        ) {
+            estadoTexto = 'Pagado · Facturado';
+            accion = `
+                <span class="badge">Facturado</span>
+            `;
+        } else if (factura && factura.estado === 'anulada') {
+            estadoTexto = 'Finalizado · Factura anulada';
+            accion = '—';
+        } else {
+            estadoTexto = 'Finalizado';
+            accion = '—';
         }
 
-        // Consultar registros al servidor.
-        function cargarRecepciones(pagina = 1) {
-            request({
-                url: urls.listado,
-                method: 'GET',
-                data: {
-                    page: pagina,
-                    search: $('#charge-search').val().trim(),
-                    per_page: $('#charge-per-page').val() || 5
-                }
-            })
-                .done(function (response) {
-                    mostrarRecepciones(response.recepciones);
-                    actualizarPaginacion(response.paginacion);
-                })
-                .fail(mostrarErrores);
-        }
+        html += `
+            <tr>
+                <td>
+                    <span class="vehicle-cell">
+                        <span>${icono}</span>
+                        <span class="plate">${escaparHtml(recepcion.placa)}</span>
+                    </span>
+                </td>
+                <td>
+                    ${escaparHtml(recepcion.piso)}
+                    <span style="color:#b7bec8"> / </span>
+                    ${escaparHtml(recepcion.espacio)}
+                </td>
+                <td>${escaparHtml(recepcion.fecha_hora_ingreso)}</td>
+                <td>TK-${escaparHtml(recepcion.numero_ticket)}</td>
+                <td>
+                    <span class="badge">${escaparHtml(estadoTexto)}</span>
+                </td>
+                <td>${accion}</td>
+            </tr>
+        `;
+    });
 
-        // Búsqueda por placa.
-        $('#charge-search').on('input', function () {
-            clearTimeout(temporizadorBusqueda);
+    $tbody.html(html);
+}
 
-            temporizadorBusqueda = setTimeout(function () {
-                cargarRecepciones(1);
-            }, 350);
-        });
 
-        // Cambiar cantidad de registros.
-        $('#charge-per-page').on('change', function () {
-            cargarRecepciones(1);
-        });
+        function cargarRecepciones() {
+        const tabla = $('#charges-table');
 
-        // Cambiar de página.
-        $(document).on('click', '#charge-pagination [data-page]', function () {
-            const pagina = Number($(this).data('page'));
-
-            if (
-                !pagina ||
-                pagina < 1 ||
-                pagina > ultimaPagina ||
-                pagina === paginaActual
-            ) {
-                return;
+        request({
+            url: urls.listado,
+            method: 'GET',
+            data: {
+                all: 1
             }
+        })
+        .done(function (response) {
+            if ($.fn.DataTable.isDataTable(tabla)) {
+                tabla.DataTable().destroy();
+            }
+            mostrarRecepciones(response.recepciones);
+            tabla.DataTable({
+                pageLength: 10,
+                lengthMenu: [10, 25, 50, 100],
+                ordering: true,
+order: [[2, 'desc']],
+                searching: true,
+                language: {
+                    url: '//cdn.datatables.net/plug-ins/1.13.8/i18n/es-ES.json'
+                },
+                columnDefs: [
+                    {
+                        orderable: false,
+                        searchable: false,
+                        targets: [5]
+                    }
+                ]
+            });
 
-            cargarRecepciones(pagina);
-        });
-
+        })
+        .fail(mostrarErrores);
+    }
         function limpiarImportes() {
             $('#charge-duration').text('—');
             $('#charge-subtotal').text(formatoMoneda(0));
@@ -243,6 +237,44 @@
             $('#charge-iva').text(formatoMoneda(0));
         }
 
+        
+function prepararBotonSalidaTolerancia() {
+    // Evitar botones duplicados.
+    $('#charge-exit-tolerance').remove();
+
+    const $boton = $(`
+        <button
+            type="button"
+            id="charge-exit-tolerance"
+            class="btn btn-warning"
+            style="
+                display: none;
+                background: #e0a800;
+                border: 1px solid #d39e00;
+                color: #fff;
+                padding: 9px 16px;
+                border-radius: 5px;
+                font-weight: 600;
+                font-size: 14px;
+                cursor: pointer;
+                margin-right: 8px;
+            ">
+            <i class="fas fa-sign-out-alt"></i>
+            Salir sin cobro
+        </button>
+    `);
+
+    const $confirmar = $('#charge-submit-button');
+
+    if (!$confirmar.length) {
+        console.error('No se encontró #charge-submit-button.');
+        return;
+    }
+
+    $confirmar.before($boton);
+}
+
+
         function consultarImporte() {
             if (!recepcionActual) return;
 
@@ -251,7 +283,8 @@
             }
 
             calculoValido = false;
-
+            $('#charge-exit-tolerance').prop('hidden', true);
+            $('#charge-submit-button').prop('hidden', false);
             const ticketPerdido = $('#charge-ticket-lost').is(':checked');
             const descuento = Number($('#charge-discount').val() || 0);
 
@@ -262,11 +295,11 @@
 
             const $boton = $form.find('[type="submit"]');
             $boton.prop('disabled', true);
-
             consultaActual = request({
                 url: urls.calcular(recepcionActual),
                 method: 'GET',
-                data: {
+               data: {
+                    requiere_factura: $('#charge-requires-invoice').val() || 1,
                     ticket_perdido: ticketPerdido ? 1 : 0,
                     descuento: descuento,
                     tipo_facturacion: $('#charge-emission').val() || 'online'
@@ -279,11 +312,34 @@
                         notify(response.message || 'No se pudo calcular el importe.', 'error');
                         return;
                     }
-
                     const datos = response.data;
+                    const puedeSalirSinCobro =
+                        datos.puede_salir_sin_cobro === true ||
+                        datos.puede_salir_sin_cobro === 1 ||
+                        datos.puede_salir_sin_cobro === '1';
 
+                    const $salida = $('#charge-exit-tolerance');
+                    const $confirmar = $('#charge-submit-button');
+
+                    if (puedeSalirSinCobro) {
+                        $salida
+                            .prop('hidden', false)
+                            .prop('disabled', false)
+                            .css('display', 'inline-block');
+
+                        $confirmar
+                            .prop('hidden', true)
+                            .hide();
+                    } else {
+                        $salida
+                            .prop('hidden', true)
+                            .hide();
+
+                        $confirmar
+                            .prop('hidden', false)
+                            .show();
+                    }
                     datosFacturacion(datos.facturacion);
-
                     $('#charge-duration').text(
                         formatoDuracion(datos.minutos_estancia)
                     );
@@ -352,13 +408,36 @@
             $('#charge-offline-section').prop('hidden', !offline).prop('disabled', !offline);
             $('#charge-use-cafc').trigger('change');
             actualizarDocumento();
-            consultarImporte();
+
+if (modoFormulario === 'cobro') {
+    consultarImporte();
+}
         });
         $(document).on('change', '#payment', function () {
             const tarjeta = $(this).find('option:selected').text().toLocaleUpperCase().includes('TARJETA');
             $('#charge-card-section').prop('hidden', !tarjeta);
             $('#charge-card-number').prop('disabled', !tarjeta).prop('required', tarjeta);
         });
+        $(document).on('change', '#charge-requires-invoice', function () {
+    const requiereFactura = $(this).val() === '1';
+
+    $('#charge-fiscal-fields').prop('hidden', !requiereFactura);
+
+    // Deshabilitar campos fiscales ocultos para que no bloqueen el formulario.
+   $('#charge-fiscal-fields').find(':input').not('#payment').prop('disabled', !requiereFactura);
+
+    if (!requiereFactura) {
+    reiniciarVerificacionNit();
+    consultarImporte();
+    } else {
+        actualizarDocumento();
+
+        // Restaurar los estados particulares de los campos.
+        $('#charge-emission').trigger('change');
+        $('#payment').trigger('change');
+        $('#charge-use-cafc').trigger('change');
+    }
+});
         $(document).on('change', '#charge-use-cafc', function () {
             const usaCafc = $(this).val() === 'Si';
             $('#charge-cafc-section').prop('hidden', !usaCafc);
@@ -456,28 +535,56 @@
             );
         }
 
-        // Abrir modal de cobro.
         $(document).on('click', '[data-charge]', function () {
+
             recepcionActual = Number($(this).data('charge'));
+            modoFormulario = 'cobro';
+            facturaPendienteActual = null;
+
+            $('#charge-modal-title').text('Cobrar estacionamiento');
+            $('#charge-submit-button').text('Confirmar cobro');
+            $('#charge-factura-id').val('');
+
+            $('#charge-requires-invoice').prop('disabled', false);
+            $('#charge-ticket-lost').prop('disabled', false);
+            $('#payment').prop('disabled', false);
             calculoValido = false;
-
             openModal('charge');
-
             $form = $('#charge-form');
 
             if (!$form.length) {
                 notify('No se encontró el formulario de cobro.', 'error');
                 return;
             }
+            prepararBotonSalidaTolerancia();
+            $('#charge-exit-tolerance').hide();
+
+            $('#charge-submit-button')
+                .prop('hidden', false)
+                .show();
+
+            // Inicializar Select2 sin recortar el desplegable dentro del formulario.
+            $form.find('.js-select2').each(function () {
+                const $select = $(this);
+
+                if ($select.hasClass('select2-hidden-accessible')) {
+                    $select.select2('destroy');
+                }
+
+                $select.select2({
+                    width: '100%',
+                    dropdownParent: $('body')
+                });
+            });
+                        
 
             $form[0].reset();
+            $('#charge-requires-invoice').val('1').trigger('change');
             reiniciarVerificacionNit();
             actualizarDocumento();
             $('#charge-offline-section').prop('hidden', true).prop('disabled', true);
             $('#payment').trigger('change');
-
             const $fila = $(this).closest('tr');
-
             $('#charge-recepcion-id').val(recepcionActual);
             $('#charge-plate').text(
                 $fila.find('.plate').text().trim() || '—'
@@ -493,120 +600,508 @@
             consultarImporte();
 
         });
-
-        // Actualizar cálculo al modificar ticket o descuento.
         $(document).on(
             'change input',
             '#charge-ticket-lost, #charge-discount',
             consultarImporte
         );
 
-        // Confirmar cobro.
-        $(document).on('submit', '#charge-form', function (event) {
-            $form = $(this);
-            event.preventDefault();
 
-            if (!recepcionActual) {
-                notify('No se identificó la recepción que se desea cobrar.', 'error');
-                return;
-            }
+$(document).on('submit', '#charge-form', function (event) {
+    $form = $(this);
+    event.preventDefault();
 
-            if (!calculoValido) {
-                notify('Espera a que se calcule correctamente el importe.', 'warning');
-                return;
-            }
+    // MODO: EMITIR UNA FACTURA DE UN COBRO YA PAGADO.
+    if (modoFormulario === 'emision') {
+        if (!facturaPendienteActual) {
+            notify('No se identificó la factura pendiente.', 'error');
+            return;
+        }
 
-            if ($('#charge-emission').val() === 'online' && $('#charge-document-type').val() === '5' &&
-                nitVerificado !== $('#tax-id').val().trim() && !$('#charge-exception').is(':checked')) {
-                notify('Verifique el NIT antes de confirmar el cobro.', 'warning');
-                return;
-            }
+        if (
+            $('#charge-emission').val() === 'online' &&
+            $('#charge-document-type').val() === '5' &&
+            nitVerificado !== $('#tax-id').val().trim() &&
+            !$('#charge-exception').is(':checked')
+        ) {
+            notify('Verifique el NIT antes de emitir la factura.', 'warning');
+            return;
+        }
 
-            const $boton = $form.find('[type="submit"]');
-            $boton.prop('disabled', true);
+        const $boton = $('#charge-submit-button');
+        $boton.prop('disabled', true);
 
-            const ventanaFactura = window.open('about:blank', '_blank', 'width=500,height=800,scrollbars=yes,resizable=yes');
-            let cobroConfirmado = false;
-            if (ventanaFactura) {
-                ventanaFactura.opener = null;
-                ventanaFactura.document.title = 'Preparando factura';
-                ventanaFactura.document.body.textContent = 'Emitiendo la factura. Esta ventana se actualizará al confirmar el cobro…';
-            }
+        const ventanaFactura = window.open(
+            'about:blank',
+            '_blank',
+            'width=500,height=800,scrollbars=yes,resizable=yes'
+        );
 
-            request({
-                url: urls.confirmar(recepcionActual),
-                method: 'POST',
-                data: {
-                    ticket_perdido: $('#charge-ticket-lost').is(':checked') ? 1 : 0,
-                    descuento: Number($('#charge-discount').val() || 0),
-                    metodo_pago: $('#payment').val(),
-                    nit_cliente: $('#tax-id').val(),
-                    razon_social_cliente: $('#client').val(),
-                    tipo_documento: $('#charge-document-type').val(),
-                    tipo_moneda: $('#charge-currency').val(),
-                    complemento: $('#charge-complement').val(),
-                    excepcion: $('#charge-exception').is(':checked') ? 1 : 0,
-                    tipo_facturacion: $('#charge-emission').val(),
-                    fecha_emision_offLine: $('#charge-offline-date').val(),
-                    hora_emision_offLine: $('#charge-offline-time').val(),
-                    cufd_offLine: $('#charge-offline-cufd').val(),
-                    uso_cafc: $('#charge-emission').val() === 'offline' ? $('#charge-use-cafc').val() : 'No',
-                    numero_factura_cafc: $('#charge-cafc-number').is(':enabled') ? $('#charge-cafc-number').val() : '',
-                    numero_tarjeta: $('#charge-card-number').is(':enabled') ? $('#charge-card-number').val() : ''
+        if (ventanaFactura) {
+            ventanaFactura.opener = null;
+            ventanaFactura.document.title = 'Preparando factura';
+            ventanaFactura.document.body.textContent =
+                'Emitiendo factura. Espere un momento…';
+        }
+
+        const data = {
+            nit_cliente: $('#tax-id').val(),
+            razon_social_cliente: $('#client').val(),
+            tipo_documento: $('#charge-document-type').val(),
+            tipo_moneda: $('#charge-currency').val(),
+            complemento: $('#charge-complement').val() || '',
+            excepcion: $('#charge-exception').is(':checked') ? 1 : 0,
+            tipo_facturacion: $('#charge-emission').val(),
+            fecha_emision_offLine: $('#charge-offline-date').val(),
+            hora_emision_offLine: $('#charge-offline-time').val(),
+            cufd_offLine: $('#charge-offline-cufd').val(),
+            uso_cafc: $('#charge-emission').val() === 'offline'
+                ? $('#charge-use-cafc').val()
+                : 'No',
+            numero_factura_cafc: $('#charge-cafc-number').is(':enabled')
+                ? $('#charge-cafc-number').val()
+                : '',
+            numero_tarjeta: $('#charge-card-number').is(':enabled')
+                ? $('#charge-card-number').val()
+                : ''
+        };
+
+        request({
+            url: urls.emitirFactura(facturaPendienteActual),
+            method: 'POST',
+            data: data
+        })
+        .done(function (response) {
+            if (!response.success) {
+                notify(
+                    response.message || 'No se pudo emitir la factura.',
+                    'error'
+                );
+
+                if (ventanaFactura && !ventanaFactura.closed) {
+                    ventanaFactura.close();
                 }
-            })
-                .done(function (response) {
-                    if (!response.success) {
-                        notify(response.message || 'No se pudo confirmar el cobro.', 'error');
-                        return;
-                    }
+                return;
+            }
 
-                    cobroConfirmado = true;
-                    const impresion = response.data?.impresion_rollo;
-                    if (impresion && ventanaFactura && !ventanaFactura.closed) {
-                        ventanaFactura.location.replace(impresion);
-                    } else if (impresion) {
-                        Swal.fire({
-                            icon: 'success',
-                            title: 'Factura emitida',
-                            text: 'Abre la factura en rollo para imprimirla.',
-                            confirmButtonText: 'Abrir factura',
-                            showCancelButton: true,
-                            cancelButtonText: 'Cerrar'
-                        }).then(function (resultado) {
-                            if (resultado.isConfirmed) {
-                                window.open(impresion, '_blank', 'noopener');
-                            }
-                        });
-                    }
-                    if (!impresion || (ventanaFactura && !ventanaFactura.closed)) {
-                        notify(response.message || 'Cobro registrado correctamente.', 'success');
-                    }
-                    if (!impresion && ventanaFactura && !ventanaFactura.closed) {
-                        ventanaFactura.close();
-                    }
+            const impresion = response.data?.impresion_rollo;
 
-                    closeModal('charge');
-                    recepcionActual = null;
-                    calculoValido = false;
+            if (impresion && ventanaFactura && !ventanaFactura.closed) {
+                ventanaFactura.location.replace(impresion);
+            } else if (impresion) {
+                window.open(impresion, '_blank', 'noopener');
+            } else if (ventanaFactura && !ventanaFactura.closed) {
+                ventanaFactura.close();
+            }
 
-                    setTimeout(function () {
-                        cargarRecepciones(paginaActual);
-                    }, 800);
-                })
-                .fail(mostrarErrores)
-                .always(function () {
-                    if (!cobroConfirmado && ventanaFactura && !ventanaFactura.closed) {
-                        ventanaFactura.close();
-                    }
-                    $boton.prop('disabled', false);
-                });
+            notify(
+                response.message || 'Factura emitida correctamente.',
+                'success'
+            );
+
+            closeModal('charge');
+
+            modoFormulario = 'cobro';
+            facturaPendienteActual = null;
+            recepcionActual = null;
+            calculoValido = false;
+
+            setTimeout(cargarRecepciones, 800);
+        })
+        .fail(function (xhr) {
+            if (ventanaFactura && !ventanaFactura.closed) {
+                ventanaFactura.close();
+            }
+            mostrarErrores(xhr);
+        })
+        .always(function () {
+            $boton.prop('disabled', false);
         });
 
-        // Registrar salida sin cobro.
+        return;
+    }
+
+
+    const requiereFactura =
+        $('#charge-requires-invoice').val() === '1';
+
+    if (!recepcionActual) {
+        notify('No se identificó la recepción que se desea cobrar.', 'error');
+        return;
+    }
+
+    if (!calculoValido) {
+        notify('Espera a que se calcule correctamente el importe.', 'warning');
+        return;
+    }
+
+    // Verificar NIT únicamente cuando se emitirá factura.
+    if (
+        requiereFactura &&
+        $('#charge-emission').val() === 'online' &&
+        $('#charge-document-type').val() === '5' &&
+        nitVerificado !== $('#tax-id').val().trim() &&
+        !$('#charge-exception').is(':checked')
+    ) {
+        notify('Verifique el NIT antes de confirmar el cobro.', 'warning');
+        return;
+    }
+
+    const $boton = $form.find('[type="submit"]');
+    $boton.prop('disabled', true);
+
+    // Abrir ventana de impresión únicamente si requiere factura.
+    const ventanaFactura = requiereFactura
+        ? window.open('about:blank', '_blank', 'width=500,height=800,scrollbars=yes,resizable=yes')
+        : null;
+
+    let cobroConfirmado = false;
+
+    if (ventanaFactura) {
+        ventanaFactura.opener = null;
+        ventanaFactura.document.title = 'Preparando factura';
+        ventanaFactura.document.body.textContent =
+            'Emitiendo la factura. Esta ventana se actualizará al confirmar el cobro…';
+    }
+
+    const data = {
+        requiere_factura: requiereFactura ? 1 : 0,
+        ticket_perdido: $('#charge-ticket-lost').is(':checked') ? 1 : 0,
+        descuento: Number($('#charge-discount').val() || 0),
+        metodo_pago: $('#payment').val()
+    };
+
+    // Los datos fiscales solo se envían cuando se requiere factura.
+    if (requiereFactura) {
+        Object.assign(data, {
+            nit_cliente: $('#tax-id').val(),
+            razon_social_cliente: $('#client').val(),
+            tipo_documento: $('#charge-document-type').val(),
+            tipo_moneda: $('#charge-currency').val(),
+            complemento: $('#charge-complement').val(),
+            excepcion: $('#charge-exception').is(':checked') ? 1 : 0,
+            tipo_facturacion: $('#charge-emission').val(),
+            fecha_emision_offLine: $('#charge-offline-date').val(),
+            hora_emision_offLine: $('#charge-offline-time').val(),
+            cufd_offLine: $('#charge-offline-cufd').val(),
+            uso_cafc: $('#charge-emission').val() === 'offline'
+                ? $('#charge-use-cafc').val()
+                : 'No',
+            numero_factura_cafc: $('#charge-cafc-number').is(':enabled')
+                ? $('#charge-cafc-number').val()
+                : '',
+            numero_tarjeta: $('#charge-card-number').is(':enabled')
+                ? $('#charge-card-number').val()
+                : ''
+        });
+    }
+
+    request({
+        url: urls.confirmar(recepcionActual),
+        method: 'POST',
+        data: data
+    })
+        .done(function (response) {
+            if (!response.success) {
+                notify(response.message || 'No se pudo confirmar el cobro.', 'error');
+                return;
+            }
+
+            cobroConfirmado = true;
+
+            const impresion = response.data?.impresion_rollo;
+            // Imprimir comprobante cuando el cliente no requiere factura.
+if (!requiereFactura) {
+    imprimirComprobanteSalida(
+        response.data?.comprobante_salida
+    );
+}
+
+            if (impresion && ventanaFactura && !ventanaFactura.closed) {
+                ventanaFactura.location.replace(impresion);
+            } else if (impresion) {
+                Swal.fire({
+                    icon: 'success',
+                    title: 'Factura emitida',
+                    text: 'Abre la factura en rollo para imprimirla.',
+                    confirmButtonText: 'Abrir factura',
+                    showCancelButton: true,
+                    cancelButtonText: 'Cerrar'
+                }).then(function (resultado) {
+                    if (resultado.isConfirmed) {
+                        window.open(impresion, '_blank', 'noopener');
+                    }
+                });
+            }
+
+            if (!impresion || (ventanaFactura && !ventanaFactura.closed)) {
+                notify(
+                    response.message || 'Cobro registrado correctamente.',
+                    'success'
+                );
+            }
+
+            if (!impresion && ventanaFactura && !ventanaFactura.closed) {
+                ventanaFactura.close();
+            }
+
+            closeModal('charge');
+            recepcionActual = null;
+            calculoValido = false;
+
+            setTimeout(function () {
+                cargarRecepciones();
+            }, 800);
+        })
+        .fail(mostrarErrores)
+        .always(function () {
+            if (!cobroConfirmado && ventanaFactura && !ventanaFactura.closed) {
+                ventanaFactura.close();
+            }
+
+            $boton.prop('disabled', false);
+        });
+});
+
+       
+
+
+$(document).on('click', '[data-emit-invoice]', function () {
+    const facturaId = Number($(this).data('emit-invoice'));
+
+    if (!facturaId) {
+        notify('No se identificó la factura pendiente.', 'error');
+        return;
+    }
+
+    Swal.fire({
+        title: '¿Emitir factura?',
+        text: 'Se emitirá la factura del cobro ya registrado. No se realizará otro cobro ni se registrará otra salida.',
+        icon: 'question',
+        showCancelButton: true,
+        confirmButtonText: 'Sí, emitir factura',
+        cancelButtonText: 'Cancelar',
+        reverseButtons: true
+    }).then(function (result) {
+        if (!result.isConfirmed) return;
+
+        const $boton = $(`[data-emit-invoice="${facturaId}"]`);
+        $boton.prop('disabled', true);
+
+        modoFormulario = 'emision';
+        $('#charge-exit-tolerance').hide();
+
+        $('#charge-submit-button')
+            .prop('hidden', false)
+            .show();
+        facturaPendienteActual = facturaId;
+        recepcionActual = null;
+        calculoValido = false;
+
+       // Primero insertar el contenido del template en el modal.
+        openModal('charge');
+
+        // Ahora sí buscar el formulario, porque ya existe en el DOM.
+        $form = $('#charge-form');
+
+        if (!$form.length) {
+            notify('No se encontró el formulario de cobro.', 'error');
+            $boton.prop('disabled', false);
+            return;
+        }
+
+        // Limpiar el formulario.
+        $form[0].reset();
+
+        $('#charge-modal-title').text('Emitir factura');
+        $('#charge-submit-button').text('Emitir factura');
+        $('#charge-factura-id').val(facturaId);
+
+        $('#charge-requires-invoice').val('1').prop('disabled', true);
+        $('#charge-ticket-lost').prop('disabled', true);
+        $('#charge-fiscal-fields').prop('hidden', false);
+
+        $form.find('.js-select2').each(function () {
+            const $select = $(this);
+
+            if ($select.hasClass('select2-hidden-accessible')) {
+                $select.select2('destroy');
+            }
+
+            $select.select2({
+                width: '100%',
+                dropdownParent: $('body')
+            });
+        });
+
+        reiniciarVerificacionNit();
+        limpiarImportes();
+
+        request({
+            url: urls.prepararEmision(facturaId),
+            method: 'GET'
+        })
+        .done(function (response) {
+            if (!response.success) {
+                notify(
+                    response.message || 'No se pudieron recuperar los datos de la factura.',
+                    'error'
+                );
+                closeModal('charge');
+                return;
+            }
+
+            const datos = response.data;
+
+            facturaPendienteActual = facturaId;
+            recepcionActual = Number(datos.recepcion_id);
+
+            $('#charge-factura-id').val(facturaId);
+            $('#charge-recepcion-id').val(recepcionActual);
+
+            $('#charge-plate').text(datos.placa || '—');
+
+            $('#charge-entry').text(
+                datos.fecha_entrada
+                    ? new Date(datos.fecha_entrada).toLocaleString('es-BO')
+                    : '—'
+            );
+
+            $('#charge-ticket').text(datos.ticket || '—');
+
+                        $('#charge-duration').text(
+                            formatoDuracion(datos.minutos_estancia)
+                        );
+
+                        $('#charge-subtotal').text(formatoMoneda(datos.subtotal));
+                        $('#charge-discount-display').text(formatoMoneda(datos.descuento));
+                        $('#charge-surcharge').text(formatoMoneda(datos.multa));
+                        $('#charge-total').text(formatoMoneda(datos.monto_total));
+                        $('#charge-iva-line').prop('hidden', !Number(datos.iva));
+                        $('#charge-iva').text(formatoMoneda(datos.iva));
+
+                        datosFacturacion(datos.facturacion);
+
+                        // Recuperar el método de pago original.
+                        const metodoOriginal = String(datos.metodo_pago ?? '').trim();
+
+                        let $metodo = $('#payment option').filter(function () {
+                            return String(this.value) === metodoOriginal ||
+                                $(this).text().trim().toUpperCase() === metodoOriginal.toUpperCase();
+                        }).first();
+
+                        if (!$metodo.length) {
+                            $metodo = $('#payment option').filter(function () {
+                                return $(this).text().toUpperCase().includes(metodoOriginal.toUpperCase());
+                            }).first();
+                        }
+
+                        if ($metodo.length) {
+                            $('#payment').val($metodo.val()).trigger('change');
+                        }
+
+                        // El método original no se modifica ni se vuelve a cobrar.
+                        $('#payment').prop('disabled', true);
+
+                        $('#charge-requires-invoice').prop('disabled', true);
+                        $('#charge-ticket-lost').prop('disabled', true);
+
+                        $('#charge-fiscal-fields').prop('hidden', false);
+                        $('#charge-fiscal-fields').find(':input').prop('disabled', false);
+
+                        $('#charge-emission').val('online').trigger('change');
+
+                        // La consulta de importe no se ejecuta en modo emisión.
+                        calculoValido = true;
+                    })
+                    .fail(function (xhr) {
+                        mostrarErrores(xhr);
+                        closeModal('charge');
+                    })
+                    .always(function () {
+                        $boton.prop('disabled', false);
+                    });
+                });
+            });
+
+
+            $(document).on('click', '#charge-exit-tolerance', function () {
+
+                if (!recepcionActual) {
+                    notify('No se identificó la recepción.', 'error');
+                    return;
+                }
+
+                if (!calculoValido) {
+                    notify('Primero debe calcularse correctamente la estadía.', 'warning');
+                    return;
+                }
+
+                const recepcionId = recepcionActual;
+                const $boton = $(this);
+
+                Swal.fire({
+                    title: '¿Registrar salida sin cobro?',
+                    text: 'El vehículo está dentro del tiempo de tolerancia. Se cancelará la recepción y se liberará el espacio sin generar cobro ni factura.',
+                    icon: 'question',
+                    showCancelButton: true,
+                    confirmButtonText: 'Sí, registrar salida',
+                    cancelButtonText: 'Cancelar',
+                    reverseButtons: true
+                }).then(function (result) {
+
+                    if (!result.isConfirmed) return;
+
+                    $boton.prop('disabled', true);
+
+                    request({
+                        url: urls.salidaTolerancia(recepcionId),
+                        method: 'PATCH'
+                    })
+                    .done(function (response) {
+
+                        if (!response.success) {
+                            notify(
+                                response.message || 'No se pudo registrar la salida.',
+                                'error'
+                            );
+                            return;
+                        }
+
+                        imprimirComprobanteSalida(
+                            response.data?.comprobante_salida
+                        );
+
+                        notify(
+                            response.message || 'Salida registrada sin cobro.',
+                            'success'
+                        );
+
+                        closeModal('charge');
+
+                        recepcionActual = null;
+                        calculoValido = false;
+
+                        setTimeout(function () {
+                            cargarRecepciones();
+                        }, 800);
+
+                    })
+                    .fail(function (xhr) {
+                        mostrarErrores(xhr);
+
+                        // Volver a calcular por si venció la tolerancia
+                        // mientras se confirmaba la operación.
+                        consultarImporte();
+                    })
+                    .always(function () {
+                        $boton.prop('disabled', false);
+                    });
+
+                });
+            });
         $(document).on('click', '[data-exit-no-charge]', function () {
             const recepcionId = Number($(this).data('exit-no-charge'));
-
             if (!recepcionId) {
                 notify('No se identificó la recepción.', 'error');
                 return;
@@ -624,8 +1119,12 @@
                 if (!result.isConfirmed) return;
 
                 const $boton = $(`[data-exit-no-charge="${recepcionId}"]`);
-                $boton.prop('disabled', true);
 
+                if ($boton.prop('disabled')) {
+                    return;
+                }
+
+                $boton.prop('disabled', true);
                 request({
                     url: urls.salidaSinCobro(recepcionId),
                     method: 'PATCH'
@@ -643,9 +1142,12 @@
                             response.message || 'Salida registrada correctamente.',
                             'success'
                         );
+                        imprimirComprobanteSalida(
+                            response.data?.comprobante_salida
+                        );
 
                         setTimeout(function () {
-                            cargarRecepciones(paginaActual);
+                            cargarRecepciones();
                         }, 800);
                     })
                     .fail(mostrarErrores)
@@ -654,8 +1156,6 @@
                     });
             });
         });
-
-        // Carga inicial.
-        cargarRecepciones(1);
+        cargarRecepciones();
     });
 })(jQuery);

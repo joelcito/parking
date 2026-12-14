@@ -1,12 +1,10 @@
 @extends('layouts.app')
-
 @section('page-actions')
    <button class="button primary" type="button" data-action="new-floor">
     @include('partials.icon', ['name' => 'plus'])
     Nuevo piso
 </button>
 @endsection
-
 @section('content')
     @include('partials.page-heading', [
         'heading' => 'Pisos y lugares',
@@ -34,22 +32,27 @@
             <div class="stat-value">{{ $resumen['ocupados'] }}</div>
             <div class="stat-note">Lugares ocupados</div>
         </div>
-
-        {{-- <div class="stat">
-            <span class="stat-label">Espacios reservados</span>
-            <div class="stat-icon">@include('partials.icon', ['name' => 'lock'])</div>
-            <div class="stat-value">{{ $resumen['reservados'] }}</div>
+        <div class="stat">
+            <span class="stat-label">Espacios inactivos/mantenimiento</span>
+            <div class="stat-icon">
+                @include('partials.icon', ['name' => 'lock'])
+            </div>
+            <div class="stat-value">
+                {{ $resumen['mantenimiento'] + $resumen['inactivos'] }}
+            </div>
             <div class="stat-note">Mantenimiento e inactivos</div>
-        </div> --}}
-
+        </div>
         <div class="stat">
             <span class="stat-label">Espacios reservados</span>
-            <div class="stat-icon">@include('partials.icon', ['name' => 'car-front'])</div>
-            <div class="stat-value">{{ $resumen['vehiculos_estacionados'] }}</div>
-            <div class="stat-note">Recepciones activas</div>
+            <div class="stat-icon">
+                @include('partials.icon', ['name' => 'car-front'])
+            </div>
+            <div class="stat-value">
+                {{ $resumen['reservados'] }}
+            </div>
+            <div class="stat-note">Reservas de espacios</div>
         </div>
     </div>
-
     <section class="card">
         <div class="card-header">
             <div class="card-title">Mapa de lugares</div>
@@ -58,16 +61,13 @@
 
         @include('partials.parking-map')
     </section>
-
     <section class="card mt-4">
         <div class="card-header">
             <div class="card-title">Gestión de pisos</div>
         </div>
-
         @if(session('success'))
             <div class="alert success">{{ session('success') }}</div>
         @endif
-
         @if($errors->any())
             <div class="alert error">
                 <ul>
@@ -77,7 +77,6 @@
                 </ul>
             </div>
         @endif
-
         <div class="table-wrap">
             <table data-datatable>
                 <thead>
@@ -113,23 +112,30 @@
                                 @endif
                             </td>
                             <td>
-                                <button type="button"
-                                    class="text-button"
-                                    data-action="edit-floor"
-                                    data-piso-id="{{ $piso->id }}"
-                                    data-piso-nombre="{{ $piso->nombre }}"
-                                    data-piso-capacidad="{{ $piso->capacidad }}"
-                                    data-piso-estado="{{ (int) $piso->estado }}">
-                                    Editar
-                                </button>
-
-                                @if($restantes > 0)
+                                <div class="sucursal-acciones">
                                     <button type="button"
-                                        class="text-button"
-                                        onclick="registrarEspacio({{ $piso->id }}, '{{ $piso->nombre }}')">
-                                        Registrar espacio
+                                        class="button sucursal-accion sucursal-accion-editar"
+                                        data-action="edit-floor"
+                                        data-piso-id="{{ $piso->id }}"
+                                        data-piso-nombre="{{ $piso->nombre }}"
+                                        data-piso-capacidad="{{ $piso->capacidad }}"
+                                        data-piso-estado="{{ (int) $piso->estado }}"
+                                        aria-label="Editar piso"
+                                        title="Editar piso">
+                                        @include('partials.icon', ['name' => 'edit'])
                                     </button>
-                                @endif
+                                    @if($restantes > 0)
+                                        <button type="button"
+                                            class="button sucursal-accion"
+                                            data-action="new-space"
+                                            data-piso-id="{{ $piso->id }}"
+                                            data-piso-nombre="{{ $piso->nombre }}"
+                                            aria-label="Registrar espacio"
+                                            title="Registrar espacio">
+                                            @include('partials.icon', ['name' => 'plus'])
+                                        </button>
+                                    @endif
+                                </div>
                             </td>
                         </tr>
                     @empty
@@ -144,7 +150,6 @@
         </div>
     </section>
 @endsection
-
 @section('modals')
     @include('pisos.components.modal-new-floor')
     @include('pisos.components.modal-new-space')

@@ -62,31 +62,49 @@
                                     <span class="badge gray">Inactivo</span>
                                 @endif
                             </td>
-                            <td>
-                            <button type="button"
-                                class="text-button"
-                                onclick="editarUser(this)"
-                                data-id="{{ $usuario->id }}"
-                                data-nombres="{{ $usuario->nombres }}"
-                                data-ap-paterno="{{ $usuario->ap_paterno }}"
-                                data-ap-materno="{{ $usuario->ap_materno }}"
-                                data-cedula="{{ $usuario->cedula }}"
-                                data-email="{{ $usuario->email }}"
-                                data-celular="{{ $usuario->celular }}"
-                                data-direccion="{{ $usuario->direccion }}"
-                                data-rol-id="{{ $usuario->rol_id }}"
-                                data-estado="{{ (int) $usuario->estado }}"
-                                data-update-url="{{ route('usuarios.update', $usuario) }}">
-                                Editar
-                            </button>
+                           <td>
+                            <div class="sucursal-acciones">
 
-                            @if(auth()->id() !== $usuario->id)
+                                {{-- Editar usuario --}}
                                 <button type="button"
-                                    class="text-button"
-                                    onclick="confirmarCambioEstadoUsuario(this, '{{ $usuario->id }}', {{ $usuario->estado ? 'true' : 'false' }}, '{{ route('usuarios.update', $usuario) }}', '{{ trim($usuario->nombres.' '.$usuario->ap_paterno.' '.$usuario->ap_materno) }}')">
-                                    {{ $usuario->estado ? 'Desactivar' : 'Activar' }}
+                                    class="button sucursal-accion sucursal-accion-editar"
+                                    onclick="editarUser(this)"
+                                    data-id="{{ $usuario->id }}"
+                                    data-nombres="{{ $usuario->nombres }}"
+                                    data-ap-paterno="{{ $usuario->ap_paterno }}"
+                                    data-ap-materno="{{ $usuario->ap_materno }}"
+                                    data-cedula="{{ $usuario->cedula }}"
+                                    data-email="{{ $usuario->email }}"
+                                    data-celular="{{ $usuario->celular }}"
+                                    data-direccion="{{ $usuario->direccion }}"
+                                    data-rol-id="{{ $usuario->rol_id }}"
+                                    data-estado="{{ (int) $usuario->estado }}"
+                                    data-update-url="{{ route('usuarios.update', $usuario) }}"
+                                    aria-label="Editar usuario"
+                                    title="Editar">
+                                    @include('partials.icon', ['name' => 'edit'])
                                 </button>
-                            @endif
+
+                                {{-- Activar / Desactivar usuario --}}
+                                @if(auth()->id() !== $usuario->id)
+                                    <button type="button"
+                                        class="button sucursal-accion {{ $usuario->estado ? 'sucursal-accion-eliminar' : '' }}"
+                                        onclick="confirmarCambioEstadoUsuario(
+                                            this,
+                                            '{{ $usuario->id }}',
+                                            {{ $usuario->estado ? 'true' : 'false' }},
+                                            '{{ route('usuarios.update', $usuario) }}',
+                                            @js(trim($usuario->nombres.' '.$usuario->ap_paterno.' '.$usuario->ap_materno))
+                                        )"
+                                        aria-label="{{ $usuario->estado ? 'Desactivar usuario' : 'Activar usuario' }}"
+                                        title="{{ $usuario->estado ? 'Desactivar' : 'Activar' }}">
+                                        @include('partials.icon', [
+                                            'name' => $usuario->estado ? 'delete' : 'check'
+                                        ])
+                                    </button>
+                                @endif
+
+                            </div>
                         </td>
                         </tr>
                     @empty

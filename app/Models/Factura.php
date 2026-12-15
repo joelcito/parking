@@ -84,11 +84,11 @@ class Factura extends Model
         }
 
         return match ($this->estado_siat) {
-            'aceptada' => 'Vigente',
-            'pendiente_envio' => 'Pendiente de envío',
+            'aceptada'             => 'Vigente',
+            'pendiente_envio'      => 'Pendiente de envío',
             'pendiente_validacion' => 'Pendiente de validación',
-            'observada' => 'Observada',
-            default => filled($this->cuf) && filled($this->xml_fiscal) ? 'Sin confirmación SIAT' : 'Comprobante interno',
+            'observada'            => 'Observada',
+            default                => filled($this->cuf) && filled($this->xml_fiscal) ? 'Sin confirmación SIAT' : 'Comprobante interno',
         };
     }
 

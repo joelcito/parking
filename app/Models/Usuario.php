@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -11,12 +10,14 @@ use Illuminate\Notifications\Notifiable;
 
 class Usuario extends Authenticatable
 {
-    use SoftDeletes, Notifiable;
+    use Notifiable, SoftDeletes;
 
     protected $table = 'usuarios';
 
     protected $fillable = [
         'rol_id',
+        'sucursal_id',
+        'punto_venta_id',
         'nombres',
         'ap_paterno',
         'ap_materno',
@@ -52,7 +53,7 @@ class Usuario extends Authenticatable
 
     public function tienePermiso(string $slug): bool
     {
-        if (!$this->estado || !$this->rol || !$this->rol->estado) {
+        if (! $this->estado || ! $this->rol || ! $this->rol->estado) {
             return false;
         }
 
@@ -61,7 +62,6 @@ class Usuario extends Authenticatable
             ->where('permisos.estado', true)
             ->exists();
     }
-
 
     public function autos(): HasMany
     {
@@ -229,11 +229,13 @@ class Usuario extends Authenticatable
         return $this->hasMany(Factura::class, 'usuario_eliminador_id');
     }
 
-    public function sucursal(){
+    public function sucursal()
+    {
         return $this->belongsTo('App\Models\Sucursal', 'sucursal_id');
     }
 
-    public function puntoVenta(){
+    public function puntoVenta()
+    {
         return $this->belongsTo('App\Models\PuntoVenta', 'punto_venta_id');
     }
 }

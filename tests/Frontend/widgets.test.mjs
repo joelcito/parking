@@ -108,7 +108,7 @@ test('charge Select2 stays directly below its field when the modal is scrolled',
     } finally { dom.window.close(); }
 });
 
-async function chargeBrowser() {
+async function chargeBrowser(offlineConfigurado = false) {
     const context = await browser({ demo: false });
     const { dom, $ } = context;
     const confirmation = $.Deferred();
@@ -122,9 +122,9 @@ async function chargeBrowser() {
         if (options.url.endsWith('/confirmar')) return confirmation.promise();
         if (options.url.endsWith('/calcular')) return $.Deferred().resolve({ success: true, data: {
             minutos_estancia: 60, subtotal: 100, descuento: 0, multa: 0, monto_total: 100, iva: 0,
-            facturacion: { cuis: 'CUIS', tipoDocumento: [{ tipo_clasificador: 1, descripcion: 'CI' }], tipoMetodoPago: [{ tipo_clasificador: 1, descripcion: 'EFECTIVO' }], tipoMonedas: [{ tipo_clasificador: 1, descripcion: 'BOLIVIANO' }], cufdsOffline: [] }
+            facturacion: { offlineConfigurado, cuis: 'CUIS', tipoDocumento: [{ tipo_clasificador: 1, descripcion: 'CI' }], tipoMetodoPago: [{ tipo_clasificador: 1, descripcion: 'EFECTIVO' }], tipoMonedas: [{ tipo_clasificador: 1, descripcion: 'BOLIVIANO' }], cufdsOffline: [] }
         } }).promise();
-        return $.Deferred().resolve({ recepciones: [{ id: 1, categoria_parqueo: 'cliente', placa: 'ABC123', numero_ticket: 1 }], paginacion: { ultima_pagina: 1 } }).promise();
+        return $.Deferred().resolve({ recepciones: [{ id: 1, estado: 'activo', categoria_parqueo: 'cliente', placa: 'ABC123', numero_ticket: 1 }], paginacion: { ultima_pagina: 1 } }).promise();
     };
     dom.window.eval(readFileSync('public/assets/parqueo/js/cobros.js', 'utf8'));
     await new Promise(resolve => setTimeout(resolve, 30));
@@ -134,6 +134,18 @@ async function chargeBrowser() {
     $('#client').val('Flores');
     return { ...context, confirmation, printWindow, opens };
 }
+
+test('configured offline mode keeps the charge ready without manual CUFD or date entry', async () => {
+    const { dom, $, opens } = await chargeBrowser(true);
+    try {
+        assert.equal($('#charge-emission').val(), 'offline');
+        assert.equal($('#charge-emission').prop('disabled'), true);
+        assert.equal($('#charge-offline-section').prop('disabled'), true);
+        assert.match($('#datos-coneccion').text(), /Fuera de línea/);
+        $('#charge-form').trigger('submit');
+        assert.equal(opens.length, 1);
+    } finally { dom.window.close(); }
+});
 
 test('successful charge opens a separate window before AJAX and loads the roll invoice on confirmation', async () => {
     const { dom, $, confirmation, printWindow, opens } = await chargeBrowser();

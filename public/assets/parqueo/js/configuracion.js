@@ -74,7 +74,7 @@
                 $form.find('[name="codigo_sistema"]').val(config.codigo_sistema);
                 $form.find('[name="codigo_cafc"]').val(config.codigo_cafc);
                 $form.find('[name="api_token"]').val(config.api_token);
-                $('#modalidad').val(config.modalidad ? 'ONLINE' : 'OFFLINE');
+                $('#modalidad').val(Number(config.modalidad) ? 'ONLINE' : 'OFFLINE').trigger('change');
             })
             .fail(function () {
                 notify('No se pudo cargar la configuración del parqueo.', 'error');
@@ -84,6 +84,7 @@
         // Guardar configuración
         $form.on('submit', function (event) {
             event.preventDefault();
+            $form.find(':submit').prop('disabled', true);
 
             request({
                 url: urlGuardar,
@@ -91,11 +92,13 @@
                 data: $form.serialize()
             })
             .done(function (response) {
-                notify(response.message || 'Configuración guardada correctamente.', 'success');
+                notify(response.message, 'success');
                 cargarConfiguracion();
             })
             .fail(function (xhr) {
                 mostrarErrores(xhr);
+            }).always(function () {
+                $form.find(':submit').prop('disabled', false);
             });
         });
 

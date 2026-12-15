@@ -31,7 +31,7 @@
     @endif
 
     @if (($module ?? '') === 'configuracion')
-    <script src="{{ asset('assets/parqueo/js/configuracion.js') }}"></script>
+    <script src="{{ asset('assets/parqueo/js/configuracion.js') }}?v={{ filemtime(public_path('assets/parqueo/js/configuracion.js')) }}"></script>
     @endif
 
     @if (($module ?? '') === 'recepcion')

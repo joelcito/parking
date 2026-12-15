@@ -27,6 +27,14 @@ class EmisionFacturaService
      */
     public function emitir(Recepcion $recepcion, array $datos, array|Closure $calculo): array
     {
+        $configuracion = ConfiguracionParqueo::lockForUpdate()->findOrFail(config('control.CONFIGURACION_PARQUEO'));
+        if (! $configuracion->modalidad) {
+            $cufd = app(EventoSignificativoService::class)->cufdActual();
+            $datos['tipo_facturacion'] = 'offline';
+            $datos['cufd_offLine'] = $cufd->id;
+            $datos['uso_cafc'] = 'No';
+            $datos['automatico'] = true;
+        }
         $ruta = 'emisiones/recepcion-'.$recepcion->id.'.json';
         $disco = Storage::disk('local');
         if ($disco->exists($ruta)) {
@@ -37,6 +45,9 @@ class EmisionFacturaService
             }
             if ($anterior['estado'] === 'aceptada' || $anterior['estado'] === 'pendiente_envio') {
                 return $anterior;
+            }
+            if ($anterior['estado'] === 'enviando' && ! $configuracion->modalidad) {
+                throw new RuntimeException('Hay una emisión en línea sin confirmar. Verifica su estado al recuperar la conexión.');
             }
             if ($anterior['estado'] === 'enviando') {
                 $respuesta = $this->consultar($anterior);
@@ -176,7 +187,7 @@ class EmisionFacturaService
             throw new RuntimeException('El servicio de parqueo no tiene una homologación SIAT sincronizada para este punto de venta.');
         }
         $offline = $datos['tipo_facturacion'] === 'offline';
-        $fecha = $offline
+        $fecha = $offline && empty($datos['automatico'])
             ? Carbon::createFromFormat('Y-m-d H:i', $datos['fecha_emision_offLine'].' '.$datos['hora_emision_offLine'], 'America/La_Paz')->startOfMinute()
             : now('America/La_Paz');
         $cufd = Cufd::query()->where('sucursal_id', $sucursal->id)->where('punto_venta_id', $puntoVenta->id)

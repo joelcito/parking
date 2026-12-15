@@ -24,6 +24,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Mockery;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class EmisionFacturaTest extends TestCase
@@ -91,13 +92,66 @@ class EmisionFacturaTest extends TestCase
     /** @return array<string, mixed> */
     private function datos(): array
     {
-        return ['ticket_perdido' => false, 'descuento' => 0, 'metodo_pago' => '1', 'nit_cliente' => '12345', 'razon_social_cliente' => 'Flores & Hijos', 'tipo_documento' => 1, 'tipo_moneda' => 1, 'tipo_facturacion' => 'online', 'excepcion' => false];
+        return ['requiere_factura' => 1, 'ticket_perdido' => false, 'descuento' => 0, 'metodo_pago' => '1', 'nit_cliente' => '12345', 'razon_social_cliente' => 'Flores & Hijos', 'tipo_documento' => 1, 'tipo_moneda' => 1, 'tipo_facturacion' => 'online', 'excepcion' => false];
     }
 
     /** @return array<string, mixed> */
     private function respuesta(int $estado, bool $transaccion = true): array
     {
         return ['estado' => 'success', 'resultado' => ['RespuestaServicioFacturacion' => ['codigoEstado' => $estado, 'transaccion' => $transaccion, 'codigoRecepcion' => 'RECEPCION']]];
+    }
+
+    public function test_usuario_solo_admite_puntos_de_venta_de_su_sucursal(): void
+    {
+        $permiso = DB::table('permisos')->insertGetId(['nombre' => 'Usuarios', 'slug' => 'gestionar_usuarios', 'modulo' => 'Usuarios']);
+        DB::table('rol_permiso')->insert(['rol_id' => 1, 'permiso_id' => $permiso, 'usuario_asignador_id' => 1]);
+        DB::table('sucursales')->insert(['id' => 2, 'codigo_sucursal' => '1', 'nombre' => 'Sucursal Sur']);
+        DB::table('punto_ventas')->insert(['id' => 2, 'sucursal_id' => 2, 'codigoPuntoVenta' => '0', 'nombrePuntoVenta' => 'Caja Sur']);
+        $this->get(route('usuarios.index'))->assertOk()->assertSee('Sucursal Sur')->assertSee('Caja Sur');
+        $datos = ['nombres' => 'Cajero', 'email' => 'cajero@example.test', 'rol_id' => 1, 'password' => 'prueba123', 'sucursal_id' => 1, 'punto_venta_id' => 1];
+        $this->postJson(route('usuarios.store'), $datos)->assertCreated()->assertJsonPath('data.punto_venta_id', 1);
+        $ruta = route('usuarios.update', Usuario::where('email', $datos['email'])->firstOrFail());
+        unset($datos['password']);
+        $datos['sucursal_id'] = 2;
+        $this->putJson($ruta, $datos)->assertUnprocessable()->assertJsonValidationErrors('punto_venta_id');
+        $datos['punto_venta_id'] = 2;
+        $this->putJson($ruta, $datos)->assertOk()->assertJsonPath('data.sucursal_id', 2)->assertJsonPath('data.punto_venta_id', 2);
+        $datos['sucursal_id'] = null;
+        unset($datos['punto_venta_id']);
+        $this->putJson($ruta, $datos)->assertOk()->assertJsonPath('data.punto_venta_id', null);
+    }
+
+    public function test_evento_significativo_registra_el_cufd_original_y_el_nuevo_sin_reenvios(): void
+    {
+        $permiso = DB::table('permisos')->insertGetId(['nombre' => 'Gestionar configuración', 'slug' => 'gestionar_configuracion', 'modulo' => 'Configuración']);
+        DB::table('rol_permiso')->insert(['rol_id' => 1, 'permiso_id' => $permiso, 'usuario_asignador_id' => 1]);
+        DB::table('siat_evento_significativos')->insert(['id' => 5, 'codigo_clasificador' => '1', 'descripcion' => 'Corte de internet']);
+        foreach (['url_facturacion_operaciones', 'url_facturacionCodigos'] as $nombre) {
+            DB::table('url_apis_servicios_siat')->insert(['nombre' => $nombre, 'ambiente' => 2, 'modalidad' => 2, 'version' => 'V2', 'url_servicio' => 'https://example.test/siat']);
+        }
+        $datos = ['siat_evento_significativo_id' => 5, 'cufd_evento_id' => 1, 'descripcion' => 'Corte', 'fecha_ini_evento' => '2026-12-10T11:10', 'fecha_fin_evento' => '2026-12-10T11:30'];
+        $guardar = route('evento_significativo.guardar');
+        $this->get(route('evento_significativo.listado'))->assertOk()->assertSee('Corte de internet')
+            ->assertSee('href="'.route('evento_significativo.listado').'"', false);
+        $this->postJson($guardar, ['fecha_fin_evento' => '2026-12-10T13:00'] + $datos)->assertUnprocessable();
+        $this->postJson($guardar, ['cufd_evento_id' => 99] + $datos)->assertUnprocessable();
+        $this->postJson($guardar, $datos)->assertOk();
+        $this->postJson($guardar, ['id' => 1, 'descripcion' => 'Interrupción'] + $datos)->assertOk();
+        $this->postJson(route('evento_significativo.ajaxListado'))->assertOk()->assertJsonPath('listado', fn (string $html): bool => str_contains($html, 'Interrupción'));
+        $siat = Mockery::mock(SiatController::class)->makePartial();
+        $this->app->instance(SiatController::class, $siat);
+        $siat->shouldReceive('cufd')->once()->andReturn(json_encode(['estado' => 'success', 'resultado' => ['RespuestaCufd' => ['transaccion' => true, 'codigo' => 'NUEVO', 'codigoControl' => 'BB', 'direccion' => 'Calle', 'fechaVigencia' => now()->addDay()->toDateTimeString()]]]));
+        $siat->shouldReceive('registroEventoSignificativo')->once()->with('test', 'https://example.test/siat', Mockery::subset(['cufd' => 'NUEVO', 'cufdEvento' => 'CUFD', 'codigoMotivoEvento' => '1', 'fechaHoraFinEvento' => '2026-12-10T11:30:00.000']))->andReturn(['transaccion' => true, 'codigoRecepcionEventoSignificativo' => 123]);
+        $registrar = route('evento_significativo.registrar', 1);
+        $this->postJson($registrar)->assertOk();
+        $this->assertSame('NUEVO', $siat->verificarConeccion(1, 1, 1, 2)['cufd']->codigo);
+        $this->assertDatabaseCount('cufds', 2);
+        $this->assertDatabaseHas('eventos_significativos', ['codigo_recepcion' => '123', 'cufd_evento_id' => 1, 'cufd_activo_id' => 2]);
+        $this->postJson($registrar)->assertConflict();
+        $this->deleteJson(route('evento_significativo.eliminar', 1))->assertConflict();
+        $this->postJson($guardar, $datos)->assertOk();
+        $this->deleteJson(route('evento_significativo.eliminar', 2))->assertOk();
+        $this->assertSoftDeleted('eventos_significativos', ['id' => 2]);
     }
 
     public function test_rechazo_no_registra_cobro_ni_salida(): void
@@ -176,6 +230,65 @@ class EmisionFacturaTest extends TestCase
         $this->transporte->shouldReceive('ejecutar')->once()->withArgs(fn ($metodo, $nombre, $solicitud): bool => $metodo === 'verificacionEstadoFactura' && $solicitud['cuf'] === $respaldo['cuf'])->andReturn($this->respuesta(690));
         $this->postJson('/parqueo/cobros/1/confirmar', $this->datos())->assertOk();
         $this->assertDatabaseHas('facturas', ['cuf' => $respaldo['cuf']]);
+    }
+
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function test_cobro_offline_solo_envia_al_registrar_evento_de_la_jornada(bool $rechazoInicial): void
+    {
+        $this->habilitarSincronizacionCatalogos();
+        DB::table('siat_evento_significativos')->insert(['id' => 5, 'codigo_clasificador' => '1', 'descripcion' => 'Corte de internet']);
+        foreach (['url_facturacion_operaciones', 'url_facturacionCodigos'] as $nombre) {
+            DB::table('url_apis_servicios_siat')->insert(['nombre' => $nombre, 'ambiente' => 2, 'modalidad' => 2, 'version' => 'V2', 'url_servicio' => 'https://example.test/siat']);
+        }
+        $config = ['nombre_comercial' => 'Parqueo', 'moneda' => 'BOB', 'simbolo_moneda' => 'Bs', 'estado' => 1];
+        $siat = Mockery::mock(SiatController::class)->makePartial();
+        $this->app->instance(SiatController::class, $siat);
+        $siat->shouldNotReceive('verificarComunicacion');
+        $siat->shouldNotReceive('verificarNit');
+        $url = route('configuracion.update');
+        $this->putJson($url, $config + ['modalidad' => 'OFFLINE'])->assertOk();
+        $this->getJson(route('configuracion.show'))->assertOk()->assertJsonMissingPath('motivo_evento');
+        $this->travel(10)->seconds();
+        $this->getJson('/parqueo/cobros/1/calcular?tipo_facturacion=online')->assertOk()->assertJsonPath('data.facturacion.offlineConfigurado', true);
+        $this->postJson('/parqueo/cobros/1/confirmar', $this->datos())->assertOk()->assertJsonPath('data.estado_siat', 'pendiente_envio');
+        $this->assertDatabaseHas('facturas', ['tipo_facturacion' => 'offline', 'cufd_id' => 1]);
+        DB::table('espacios')->where('id', 1)->update(['estado' => 'ocupado']);
+        DB::table('asignaciones_espacios')->insert(['auto_id' => 1, 'espacio_id' => 1, 'fecha_asignacion' => now()->subMinutes(5), 'estado' => true]);
+        $segunda = Recepcion::create(['auto_id' => 1, 'espacio_id' => 1, 'usuario_recepcion_id' => 1, 'fecha_hora_ingreso' => now()->subMinutes(5), 'estado' => 'activo']);
+        $this->postJson('/parqueo/cobros/'.$segunda->id.'/confirmar', $this->datos())->assertOk()->assertJsonPath('data.estado_siat', 'pendiente_envio');
+        $this->travel(1)->minutes();
+        $siat->shouldReceive('cufd')->once()->andReturn(json_encode(['estado' => 'success', 'resultado' => ['RespuestaCufd' => ['transaccion' => true, 'codigo' => 'NUEVO', 'codigoControl' => 'BB', 'direccion' => 'Calle', 'fechaVigencia' => now()->addDay()->toDateTimeString()]]]));
+        if ($rechazoInicial) {
+            $siat->shouldReceive('registroEventoSignificativo')->once()->andReturn(['transaccion' => false, 'mensajesList' => ['descripcion' => 'Rechazado']]);
+        }
+        $siat->shouldReceive('registroEventoSignificativo')->once()->andReturn(['transaccion' => true, 'codigoRecepcionEventoSignificativo' => 123]);
+        $this->transporte->shouldReceive('ejecutar')->once()->with('recepcionPaqueteFactura', Mockery::any(), Mockery::subset(['codigoEvento' => '123', 'cantidadFacturas' => 2, 'cufd' => 'NUEVO']), 'V2')->andReturn($this->respuesta(901));
+        $this->transporte->shouldReceive('ejecutar')->twice()->with('validacionRecepcionPaqueteFactura', Mockery::any(), Mockery::any(), 'V2')->andReturn($this->respuesta(901), $this->respuesta(908));
+        $this->assertDatabaseCount('eventos_significativos', 0);
+        $this->assertDatabaseCount('cufds', 1);
+        if ($rechazoInicial) {
+            $this->putJson($url, $config + ['modalidad' => 'ONLINE'])->assertOk();
+            $this->assertDatabaseCount('eventos_significativos', 0);
+            $this->assertDatabaseCount('cufds', 1);
+        }
+        $this->postJson(route('evento_significativo.ajaxListado'))->assertOk()
+            ->assertJsonPath('listado', fn (string $html): bool => str_contains($html, '2 pendientes') && str_contains($html, 'data-inicio="2026-12-10 12:00:10"'));
+        $this->postJson(route('evento_significativo.guardar'), [
+            'registrar' => 1, 'siat_evento_significativo_id' => 5, 'cufd_evento_id' => 1,
+            'descripcion' => 'Corte de internet', 'fecha_ini_evento' => '2026-12-10T12:00:10.000', 'fecha_fin_evento' => '2026-12-10T12:01:10',
+        ])->assertStatus($rechazoInicial ? 502 : 200);
+        if ($rechazoInicial) {
+            $this->assertDatabaseHas('eventos_significativos', ['estado' => 'borrador', 'cufd_activo_id' => 2]);
+            $this->assertSame(2, Factura::where('estado_siat', 'pendiente_envio')->count());
+            $this->postJson(route('evento_significativo.registrar', 1))->assertOk();
+        }
+        $this->assertDatabaseHas('facturas', ['estado_siat' => 'pendiente_validacion', 'codigo_recepcion_paquete' => 'RECEPCION']);
+        $this->postJson(route('evento_significativo.ajaxListado'))->assertOk()->assertJsonPath('listado', fn (string $html): bool => str_contains($html, 'Consultar validación'));
+        $this->postJson(route('evento_significativo.registrar', 1))->assertOk();
+        $this->assertSame(2, Factura::where('estado_siat', 'aceptada')->count());
+        $this->putJson($url, $config + ['modalidad' => 'ONLINE'])->assertOk();
+        $this->assertDatabaseCount('cufds', 2);
     }
 
     public function test_offline_genera_sin_red_y_envia_paquete_sin_duplicarlo(): void

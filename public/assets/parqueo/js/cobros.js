@@ -487,6 +487,13 @@ if (modoFormulario === 'cobro') {
                 return;
             }
 
+            const automatico = Boolean(facturacion.offlineConfigurado);
+            if (automatico) {
+                $('#charge-emission').val('offline');
+                $('#charge-offline-section').prop('hidden', true).prop('disabled', true);
+                $('#charge-use-cafc').val('No');
+            }
+            $('#charge-emission').prop('disabled', automatico);
             cargarCatalogo('#charge-document-type', facturacion.tipoDocumento, 5);
             cargarCatalogo('#payment', facturacion.tipoMetodoPago, 1);
             $('#payment').trigger('change');
@@ -503,6 +510,10 @@ if (modoFormulario === 'cobro') {
                 $(this).prop('disabled', this.value !== '1' && this.value !== '');
             });
 
+            if (automatico) {
+                $estado.append($('<span>').addClass('badge').text('Fuera de línea · Envío desde Eventos significativos'));
+                return;
+            }
             if (facturacion.cuis === null) {
                 $estado.append($('<span>').addClass('badge red').text('No existe un CUIS vigente para este usuario.'));
                 return;
@@ -579,7 +590,6 @@ if (modoFormulario === 'cobro') {
                         
 
             $form[0].reset();
-            $('#charge-requires-invoice').val('1').trigger('change');
             reiniciarVerificacionNit();
             actualizarDocumento();
             $('#charge-offline-section').prop('hidden', true).prop('disabled', true);
@@ -597,7 +607,7 @@ if (modoFormulario === 'cobro') {
             );
 
             limpiarImportes();
-            consultarImporte();
+            $('#charge-requires-invoice').val('1').trigger('change');
 
         });
         $(document).on(
@@ -1009,7 +1019,12 @@ $(document).on('click', '[data-emit-invoice]', function () {
                         $('#charge-fiscal-fields').prop('hidden', false);
                         $('#charge-fiscal-fields').find(':input').prop('disabled', false);
 
-                        $('#charge-emission').val('online').trigger('change');
+                        if (datos.facturacion?.offlineConfigurado) {
+                            $('#charge-emission').val('offline').prop('disabled', true);
+                            $('#charge-offline-section').prop('hidden', true).prop('disabled', true);
+                        } else {
+                            $('#charge-emission').val('online').trigger('change');
+                        }
 
                         // La consulta de importe no se ejecuta en modo emisión.
                         calculoValido = true;

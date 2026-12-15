@@ -31,108 +31,114 @@ class UsuarioService
             return Usuario::create($data);
         });
     }
-public function actualizar(Usuario $usuario, array $data, int $usuarioModificadorId): Usuario
-{
-    return DB::transaction(function () use ($usuario, $data, $usuarioModificadorId) {
-        $usuarioActual = Usuario::lockForUpdate()->find($usuario->id);
 
-        if (!$usuarioActual) {
-            throw new \Exception('El usuario no existe.');
-        }
+    public function actualizar(Usuario $usuario, array $data, int $usuarioModificadorId): Usuario
+    {
+        return DB::transaction(function () use ($usuario, $data, $usuarioModificadorId) {
+            $usuarioActual = Usuario::lockForUpdate()->find($usuario->id);
 
-       $camposPermitidos = [
-            'rol_id',
-            'nombres',
-            'ap_paterno',
-            'ap_materno',
-            'cedula',
-            'email',
-            'direccion',
-            'celular',
-            'estado',
-        ];
+            if (! $usuarioActual) {
+                throw new \Exception('El usuario no existe.');
+            }
 
-        $data = array_intersect_key($data, array_flip($camposPermitidos));
+            $camposPermitidos = [
+                'rol_id',
+                'sucursal_id',
+                'punto_venta_id',
+                'nombres',
+                'ap_paterno',
+                'ap_materno',
+                'cedula',
+                'email',
+                'direccion',
+                'celular',
+                'estado',
+            ];
 
-        if (empty($data)) {
-            throw new \Exception('No hay datos válidos para actualizar.');
-        }
+            $data = array_intersect_key($data, array_flip($camposPermitidos));
+            if (array_key_exists('sucursal_id', $data) && $data['sucursal_id'] === null) {
+                $data['punto_venta_id'] = null;
+            }
 
-        $data['usuario_modificador_id'] = $usuarioModificadorId;
+            if (empty($data)) {
+                throw new \Exception('No hay datos válidos para actualizar.');
+            }
 
-        $usuarioActual->update($data);
+            $data['usuario_modificador_id'] = $usuarioModificadorId;
 
-        return $usuarioActual->fresh();
-    });
-}
+            $usuarioActual->update($data);
 
-   public function eliminar(Usuario $usuario, int $usuarioEliminadorId): bool
-{
-    return DB::transaction(function () use ($usuario, $usuarioEliminadorId) {
-        $usuarioActual = Usuario::lockForUpdate()->find($usuario->id);
+            return $usuarioActual->fresh();
+        });
+    }
 
-        if (!$usuarioActual) {
-            throw new \Exception('El usuario no existe.');
-        }
+    public function eliminar(Usuario $usuario, int $usuarioEliminadorId): bool
+    {
+        return DB::transaction(function () use ($usuario, $usuarioEliminadorId) {
+            $usuarioActual = Usuario::lockForUpdate()->find($usuario->id);
 
-        if ($usuarioActual->id === $usuarioEliminadorId) {
-            throw new \Exception('No puedes eliminar tu propio usuario.');
-        }
+            if (! $usuarioActual) {
+                throw new \Exception('El usuario no existe.');
+            }
 
-        $usuarioActual->usuario_eliminador_id = $usuarioEliminadorId;
-        $usuarioActual->save();
+            if ($usuarioActual->id === $usuarioEliminadorId) {
+                throw new \Exception('No puedes eliminar tu propio usuario.');
+            }
 
-        return $usuarioActual->delete();
-    });
-}
+            $usuarioActual->usuario_eliminador_id = $usuarioEliminadorId;
+            $usuarioActual->save();
 
-   public function restaurar(int $id): ?Usuario
-{
-    return DB::transaction(function () use ($id) {
-        $usuario = Usuario::withTrashed()
-            ->lockForUpdate()
-            ->find($id);
+            return $usuarioActual->delete();
+        });
+    }
 
-        if (!$usuario) {
-            return null;
-        }
+    public function restaurar(int $id): ?Usuario
+    {
+        return DB::transaction(function () use ($id) {
+            $usuario = Usuario::withTrashed()
+                ->lockForUpdate()
+                ->find($id);
 
-        if (!$usuario->trashed()) {
-            return $usuario;
-        }
+            if (! $usuario) {
+                return null;
+            }
 
-        $emailExistente = Usuario::where('email', $usuario->email)
-            ->where('id', '!=', $usuario->id)
-            ->exists();
+            if (! $usuario->trashed()) {
+                return $usuario;
+            }
 
-        if ($emailExistente) {
-            throw new \Exception('No se puede restaurar el usuario porque el correo ya está registrado.');
-        }
+            $emailExistente = Usuario::where('email', $usuario->email)
+                ->where('id', '!=', $usuario->id)
+                ->exists();
 
-        $usuario->restore();
+            if ($emailExistente) {
+                throw new \Exception('No se puede restaurar el usuario porque el correo ya está registrado.');
+            }
 
-        return $usuario->fresh();
-    });
-}
+            $usuario->restore();
+
+            return $usuario->fresh();
+        });
+    }
 
     public function cambiarPassword(Usuario $usuario, string $nuevaPassword, int $usuarioModificadorId): Usuario
-{
-    return DB::transaction(function () use ($usuario, $nuevaPassword, $usuarioModificadorId) {
-        $usuarioActual = Usuario::lockForUpdate()->find($usuario->id);
+    {
+        return DB::transaction(function () use ($usuario, $nuevaPassword, $usuarioModificadorId) {
+            $usuarioActual = Usuario::lockForUpdate()->find($usuario->id);
 
-        if (!$usuarioActual) {
-            throw new \Exception('El usuario no existe.');
-        }
+            if (! $usuarioActual) {
+                throw new \Exception('El usuario no existe.');
+            }
 
-        if (strlen($nuevaPassword) < 8) {
-            throw new \Exception('La contraseña debe tener al menos 8 caracteres.');
-        }
+            if (strlen($nuevaPassword) < 8) {
+                throw new \Exception('La contraseña debe tener al menos 8 caracteres.');
+            }
 
-        $usuarioActual->password = $nuevaPassword;
-        $usuarioActual->usuario_modificador_id = $usuarioModificadorId;
-        $usuarioActual->save();
+            $usuarioActual->password = $nuevaPassword;
+            $usuarioActual->usuario_modificador_id = $usuarioModificadorId;
+            $usuarioActual->save();
 
-        return $usuarioActual->fresh();
-    });
-}
+            return $usuarioActual->fresh();
+        });
+    }
 }

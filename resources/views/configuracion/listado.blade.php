@@ -68,8 +68,8 @@
                 <div>
                     <label for="modalidad">Modalidad</label>
                     <select name="modalidad" id="modalidad" class="input">
-                        <option value="ONLINE">En linea</option>
-                        <option value="OFFLINE">Fuera de Linea</option>
+                        <option value="ONLINE">En línea</option>
+                        <option value="OFFLINE">Fuera de línea</option>
                     </select>
                 </div>
             </div>

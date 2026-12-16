@@ -170,6 +170,15 @@ class EmisionFacturaTest extends TestCase
         $this->assertDatabaseHas('asignaciones_espacios', ['auto_id' => 1, 'estado' => true, 'fecha_fin' => null]);
     }
 
+    public function test_modal_de_cobro_solo_incluye_iva_en_v3(): void
+    {
+        config(['control.VERSION' => 'V2']);
+        $this->view('cobros.components.modal-charge')->assertDontSee('IVA (13%)')->assertDontSee('charge-iva-line');
+
+        config(['control.VERSION' => 'V3']);
+        $this->view('cobros.components.modal-charge')->assertSee('IVA (13%)')->assertSee('charge-iva-line');
+    }
+
     public function test_aceptacion_v2_guarda_detalles_despues_de_emitir(): void
     {
         $this->transporte->shouldReceive('ejecutar')->once()->withArgs(function ($metodo, $nombre, $solicitud, $version): bool {
@@ -178,6 +187,7 @@ class EmisionFacturaTest extends TestCase
             $this->assertSame(hash('sha256', $solicitud['archivo']), $solicitud['hashArchivo']);
             $xml = gzdecode($solicitud['archivo']);
             $this->assertStringContainsString('<montoTotal>100.00</montoTotal>', $xml);
+            $this->assertStringContainsString('<complemento xsi:nil="true"', $xml);
             $this->assertStringContainsString('Flores &amp; Hijos', $xml);
             $this->assertStringNotContainsString('Signature', $xml);
             $this->assertSame('activo', $this->recepcion->fresh()->estado);
@@ -200,24 +210,173 @@ class EmisionFacturaTest extends TestCase
         $this->assertDatabaseHas('facturas', ['numero' => '1', 'numero_fiscal' => 1, 'cuf' => $cuf]);
     }
 
-    public function test_v3_suma_iva_y_emite_sus_campos(): void
+    #[TestWith([8, 7.08, 0.92])]
+    #[TestWith([10, 8.85, 1.15])]
+    #[TestWith([13, 11.50, 1.50])]
+    #[TestWith([15, 13.27, 1.73])]
+    #[TestWith([20, 17.70, 2.30])]
+    #[TestWith([25, 22.12, 2.88])]
+    #[TestWith([30, 26.55, 3.45])]
+    #[TestWith([40, 35.40, 4.60])]
+    public function test_v3_el_total_del_xml_y_del_cobro_es_el_precio_del_tarifario(int $precio, float $neto, float $iva): void
     {
         config(['control.VERSION' => 'V3']);
         foreach (['cufds', 'cuis', 'url_apis_servicios_siat'] as $tabla) {
             DB::table($tabla)->update(['version' => 'V3']);
         }
+        DB::table('tarifarios')->update(['precio' => $precio]);
+        $this->transporte->shouldReceive('ejecutar')->once()->andReturn($this->respuesta(908));
+        $this->postJson('/parqueo/cobros/1/confirmar', $this->datos())->assertOk()
+            ->assertJsonPath('data.monto_total', number_format($precio, 2, '.', ''));
+        $factura = Factura::firstOrFail();
+        $xml = simplexml_load_string($factura->xml_fiscal);
+        $this->assertSame($neto, (float) $xml->detalle->precioNetoUnitario);
+        $this->assertSame($neto, (float) $xml->cabecera->totalPrecioNeto);
+        $this->assertSame($iva, (float) $xml->cabecera->iva);
+        $this->assertEquals($precio, round($neto + $iva, 2));
+        $this->assertEquals($precio, (float) $xml->cabecera->montoaPagar);
+        $this->assertEquals($precio, (float) $xml->cabecera->montoTotalMoneda);
+        $this->assertEquals($precio, (float) $factura->monto_total);
+    }
+
+    #[TestWith([5, '4.42', '0.57'])]
+    #[TestWith([7, '6.19', '0.80'])]
+    public function test_prueba_manual_v3_conserva_tarifa_solo_en_piloto(int $tarifa, string $neto, string $iva): void
+    {
+        config(['control.VERSION' => 'V3']);
+        foreach (['cufds', 'cuis', 'url_apis_servicios_siat'] as $tabla) {
+            DB::table($tabla)->update(['version' => 'V3']);
+        }
+        DB::table('tarifarios')->update(['precio' => $tarifa]);
+        $url = '/parqueo/cobros/1/confirmar';
+        $datos = $this->datos() + ['prueba_redondeo' => $tarifa];
+        $this->postJson($url, $datos)->assertUnprocessable();
+        DB::table('url_apis_servicios_siat')->update(['url_servicio' => 'https://pilotosiatservicios.impuestos.gob.bo/sfd/ServicioFacturacionCompraVenta?wsdl']);
+        $this->postJson($url, $this->datos())->assertUnprocessable();
+        $this->postJson($url, $this->datos() + ['prueba_redondeo' => $tarifa === 5 ? 7 : 5])->assertUnprocessable();
+        $this->transporte->shouldReceive('ejecutar')->once()->withArgs(function ($metodo, $nombre, $solicitud, $version) use ($tarifa, $neto, $iva): bool {
+            $xml = simplexml_load_string(gzdecode($solicitud['archivo']));
+            $this->assertSame($neto, (string) $xml->cabecera->totalPrecioNeto);
+            $this->assertSame($iva, (string) $xml->cabecera->iva);
+            $this->assertSame($tarifa.'.00', (string) $xml->cabecera->montoaPagar);
+            $this->assertSame($tarifa.'.00', (string) $xml->cabecera->montoTotalMoneda);
+
+            return $metodo === 'recepcionFactura' && $version === 'V3';
+        })->andReturn($this->respuesta(908));
+        $this->postJson($url, $datos)->assertOk()->assertJsonPath('data.monto_total', $tarifa.'.00');
+    }
+
+    #[TestWith([5, 4.42, 0.57, false])]
+    #[TestWith([7, 6.19, 0.80, false])]
+    #[TestWith([5, 4.42, 0.57, true])]
+    #[TestWith([7, 6.19, 0.80, true])]
+    public function test_v3_conserva_la_tarifa_y_avisa_si_no_cuadra_el_iva(int $tarifa, float $neto, float $iva, bool $offline): void
+    {
+        config(['control.VERSION' => 'V3']);
+        foreach (['cufds', 'cuis', 'url_apis_servicios_siat'] as $tabla) {
+            DB::table($tabla)->update(['version' => 'V3']);
+        }
+        DB::table('tarifarios')->update(['precio' => $tarifa]);
+        $this->transporte->shouldNotReceive('ejecutar');
+        $calculo = app(FacturaService::class)->calcularMontoACobrar($this->recepcion);
+        $this->assertEquals($tarifa, $calculo['monto_total']);
+        $this->assertSame($neto, $calculo['precio_neto']);
+        $this->assertSame($iva, $calculo['iva']);
+        $this->assertStringContainsString('La tarifa se mantiene', $calculo['aviso_emision']);
+        $datos = $this->datos();
+        if ($offline) {
+            $datos['tipo_facturacion'] = 'offline';
+            $datos['cufd_offLine'] = 1;
+            $datos['uso_cafc'] = 'No';
+            $datos['fecha_emision_offLine'] = now('America/La_Paz')->format('Y-m-d');
+            $datos['hora_emision_offLine'] = now('America/La_Paz')->subMinute()->format('H:i');
+        }
+        $this->postJson('/parqueo/cobros/1/confirmar', $datos)->assertStatus(422)->assertJsonPath('message', $calculo['aviso_emision']);
+        $this->assertDatabaseCount('facturas', 0);
+        Storage::disk('local')->assertMissing('emisiones/recepcion-1.json');
+    }
+
+    #[TestWith([false, 85, 15, 1.73, 'PARQUEO'])]
+    #[TestWith([true, 0, 10, 1.15, 'TICKET'])]
+    public function test_v3_desglosa_el_iva_despues_del_descuento_o_del_ticket_perdido(bool $perdido, int $descuento, int $total, float $iva, string $producto): void
+    {
+        config(['control.VERSION' => 'V3']);
+        foreach (['cufds', 'cuis', 'url_apis_servicios_siat'] as $tabla) {
+            DB::table($tabla)->update(['version' => 'V3']);
+        }
+        $this->transporte->shouldReceive('ejecutar')->once()->andReturn($this->respuesta(908));
+        $this->postJson('/parqueo/cobros/1/confirmar', array_merge($this->datos(), [
+            'ticket_perdido' => $perdido, 'descuento' => $descuento,
+        ]))->assertOk();
+        $xml = simplexml_load_string(Factura::firstOrFail()->xml_fiscal);
+        $cabecera = $xml->cabecera;
+        $this->assertCount(1, $xml->detalle);
+        $this->assertSame($producto, (string) $xml->detalle->codigoProducto);
+        $this->assertEquals($total, (float) $cabecera->montoaPagar);
+        $this->assertSame($iva, round((float) $cabecera->iva, 2));
+        $this->assertEqualsWithDelta((float) $cabecera->totalPrecioNeto, (float) $xml->detalle->subTotal - (float) $cabecera->descuentoAdicional, 0.00001);
+        $this->assertEqualsWithDelta($total, (float) $cabecera->totalPrecioNeto + (float) $cabecera->iva, 0.00001);
+    }
+
+    #[TestWith([null, '0'])]
+    #[TestWith(['', '0'])]
+    #[TestWith(['1A', '1A'])]
+    public function test_v3_genera_cuis_cufd_y_desglosa_el_iva_de_la_tarifa(?string $complemento, string $esperado): void
+    {
+        config(['control.VERSION' => 'V3']);
+        $this->habilitarSincronizacionCatalogos();
+        DB::table('tarifarios')->update(['precio' => 8]);
+        DB::table('url_apis_servicios_siat')->update(['version' => 'V3']);
+        DB::table('url_apis_servicios_siat')->insert(['nombre' => 'url_facturacionCodigos', 'ambiente' => 2, 'modalidad' => 2, 'version' => 'V3', 'url_servicio' => 'https://example.test/codigos']);
+        $siat = Mockery::mock(SiatController::class)->makePartial();
+        $this->app->instance(SiatController::class, $siat);
+        $siat->shouldReceive('cuis')->once()->andReturn(json_encode(['estado' => 'success', 'resultado' => ['RespuestaCuis' => ['transaccion' => true, 'codigo' => 'CUIS3', 'fechaVigencia' => now()->addYear()->toDateTimeString()]]]));
+        $this->postJson(route('sucursal.ajaxGeneraCuis'), ['punto' => 1], ['X-Requested-With' => 'XMLHttpRequest'])->assertOk()->assertJsonPath('estado', 'success');
+        $cuis = DB::table('cuis')->where('version', 'V3')->where('codigo', 'CUIS3')->first();
+        $siat->shouldReceive('cufd')->once()->andReturn(json_encode(['estado' => 'success', 'resultado' => ['RespuestaCufd' => ['transaccion' => true, 'codigo' => 'CUFD3', 'codigoControl' => 'BB', 'codigoInterno' => 'INTERNO', 'direccion' => 'Calle', 'fechaVigencia' => now()->addDay()->toDateTimeString()]]]));
+        $this->assertTrue($siat->verificarConeccion(1, $cuis->id, 1, 2)['estado']);
+        $this->assertDatabaseHas('cufds', ['version' => 'V3', 'codigo' => 'CUFD3', 'codigo_interno' => 'INTERNO']);
+        $this->travel(2)->seconds();
         $this->transporte->shouldReceive('ejecutar')->once()->withArgs(function ($metodo, $nombre, $solicitud, $version): bool {
             $xml = gzdecode($solicitud['archivo']);
             $this->assertSame('V3', $version);
-            foreach (['<iva>13.00</iva>', '<montoaPagar>113.00</montoaPagar>', '<precioNetoUnitario>100.00</precioNetoUnitario>', '<codigoInterno>INTERNO</codigoInterno>'] as $campo) {
+            foreach (['<subTotalNeto>7.08</subTotalNeto>', '<totalPrecioNeto>7.08</totalPrecioNeto>', '<subTotal>7.08</subTotal>', '<descuentoAdicional>0.00</descuentoAdicional>', '<iva>0.92</iva>', '<montoaPagar>8.00</montoaPagar>', '<precioNetoUnitario>7.08</precioNetoUnitario>', '<codigoInterno>INTERNO</codigoInterno>', '<cufd>CUFD3</cufd>'] as $campo) {
                 $this->assertStringContainsString($campo, $xml);
             }
             $this->assertStringNotContainsString('<montoTotal>', $xml);
 
             return true;
         })->andReturn($this->respuesta(908));
-        $this->postJson('/parqueo/cobros/1/confirmar', $this->datos())->assertOk()->assertJsonPath('data.monto_total', '113.00');
-        $this->assertDatabaseHas('facturas', ['iva' => 13, 'version' => 'V3']);
+        $this->postJson('/parqueo/cobros/1/confirmar', $this->datos() + ['complemento' => $complemento])->assertOk()->assertJsonPath('data.monto_total', '8.00');
+        $factura = Factura::firstOrFail();
+        $this->assertSame($esperado, $factura->complemento);
+        $this->assertStringContainsString('<complemento>'.$esperado.'</complemento>', $factura->xml_fiscal);
+        $this->assertDatabaseHas('facturas', ['iva' => 0.92, 'version' => 'V3', 'monto_total' => 8]);
+    }
+
+    public function test_v3_cuf_inexistente_permite_una_nueva_emision_solo_con_confirmacion_manual(): void
+    {
+        config(['control.VERSION' => 'V3']);
+        DB::table('tarifarios')->update(['precio' => 8]);
+        foreach (['cufds', 'cuis', 'url_apis_servicios_siat'] as $tabla) {
+            DB::table($tabla)->update(['version' => 'V3']);
+        }
+        $url = '/parqueo/cobros/1/confirmar';
+        $this->transporte->shouldReceive('ejecutar')->once()->with('recepcionFactura', Mockery::any(), Mockery::any(), 'V3')->andThrow(new \RuntimeException('Timeout'));
+        $this->postJson($url, $this->datos())->assertStatus(422);
+        $original = Storage::disk('local')->json('emisiones/recepcion-1.json');
+        $rechazo = $this->respuesta(902, false);
+        $rechazo['resultado']['RespuestaServicioFacturacion']['mensajesList'] = ['codigo' => 924];
+        $this->transporte->shouldReceive('ejecutar')->twice()->with('verificacionEstadoFactura', Mockery::any(), Mockery::subset(['cuf' => $original['cuf']]), 'V3')->andReturn($this->respuesta(901, false), $rechazo);
+        $this->postJson($url, $this->datos())->assertStatus(422)->assertJsonPath('message', fn (string $mensaje): bool => str_contains($mensaje, 'incierta'));
+        $this->postJson($url, $this->datos())->assertStatus(422)->assertJsonPath('message', fn (string $mensaje): bool => str_contains($mensaje, '902/924'));
+        $this->assertDatabaseCount('facturas', 0);
+        $this->assertSame('activo', $this->recepcion->fresh()->estado);
+        $this->transporte->shouldReceive('ejecutar')->once()->with('recepcionFactura', Mockery::any(), Mockery::any(), 'V3')->andReturn($this->respuesta(908));
+        $this->postJson($url, $this->datos())->assertOk();
+        $this->assertDatabaseCount('facturas', 1);
+        $this->assertNotSame($original['cuf'], Factura::firstOrFail()->cuf);
+        Storage::disk('local')->assertExists('emisiones/rechazada-1-'.$original['cuf'].'.json');
     }
 
     public function test_timeout_no_modifica_la_base_y_reintento_consulta_mismo_cuf(): void
@@ -234,13 +393,20 @@ class EmisionFacturaTest extends TestCase
 
     #[TestWith([false])]
     #[TestWith([true])]
-    public function test_cobro_offline_solo_envia_al_registrar_evento_de_la_jornada(bool $rechazoInicial): void
+    #[TestWith([false, 'V3'])]
+    public function test_cobro_offline_solo_envia_al_registrar_evento_de_la_jornada(bool $rechazoInicial, string $version = 'V2'): void
     {
         $this->habilitarSincronizacionCatalogos();
         DB::table('siat_evento_significativos')->insert(['id' => 5, 'codigo_clasificador' => '1', 'descripcion' => 'Corte de internet']);
         foreach (['url_facturacion_operaciones', 'url_facturacionCodigos'] as $nombre) {
-            DB::table('url_apis_servicios_siat')->insert(['nombre' => $nombre, 'ambiente' => 2, 'modalidad' => 2, 'version' => 'V2', 'url_servicio' => 'https://example.test/siat']);
+            DB::table('url_apis_servicios_siat')->insert(['nombre' => $nombre, 'ambiente' => 2, 'modalidad' => 2, 'version' => $version, 'url_servicio' => 'https://example.test/siat']);
         }
+        config(['control.VERSION' => $version]);
+        foreach (['cufds', 'cuis', 'url_apis_servicios_siat'] as $tabla) {
+            DB::table($tabla)->update(['version' => $version]);
+        }
+        DB::table('tarifarios')->update(['precio' => 8]);
+        DB::table('configuraciones_cobro')->update(['minutos_tolerancia' => 0]);
         $config = ['nombre_comercial' => 'Parqueo', 'moneda' => 'BOB', 'simbolo_moneda' => 'Bs', 'estado' => 1];
         $siat = Mockery::mock(SiatController::class)->makePartial();
         $this->app->instance(SiatController::class, $siat);
@@ -250,7 +416,8 @@ class EmisionFacturaTest extends TestCase
         $this->putJson($url, $config + ['modalidad' => 'OFFLINE'])->assertOk();
         $this->getJson(route('configuracion.show'))->assertOk()->assertJsonMissingPath('motivo_evento');
         $this->travel(10)->seconds();
-        $this->getJson('/parqueo/cobros/1/calcular?tipo_facturacion=online')->assertOk()->assertJsonPath('data.facturacion.offlineConfigurado', true);
+        $this->getJson('/parqueo/cobros/1/calcular?tipo_facturacion=online')->assertOk()->assertJsonPath('data.facturacion.offlineConfigurado', true)
+            ->assertJsonPath('data.precio_neto', $version === 'V3' ? 7.08 : 8)->assertJsonPath('data.monto_total', 8)->assertJsonPath('data.iva', $version === 'V3' ? 0.92 : 0);
         SiatTipoDocumentoIdentidad::factory()->create(['tipo_clasificador' => '5']);
         $datosNit = array_merge($this->datos(), ['tipo_documento' => 5, 'excepcion' => false]);
         $this->postJson('/parqueo/cobros/1/confirmar', $datosNit)->assertOk()->assertJsonPath('data.estado_siat', 'pendiente_envio');
@@ -267,27 +434,32 @@ class EmisionFacturaTest extends TestCase
         $this->postJson('/parqueo/cobros/'.$segunda->id.'/confirmar', $this->datos())->assertOk()->assertJsonPath('data.estado_siat', 'pendiente_envio');
         $this->assertStringContainsString('<codigoExcepcion>0</codigoExcepcion>', Factura::where('recepcion_id', $segunda->id)->firstOrFail()->xml_fiscal);
         $this->travel(1)->minutes();
-        $siat->shouldReceive('cufd')->once()->andReturn(json_encode(['estado' => 'success', 'resultado' => ['RespuestaCufd' => ['transaccion' => true, 'codigo' => 'NUEVO', 'codigoControl' => 'BB', 'direccion' => 'Calle', 'fechaVigencia' => now()->addDay()->toDateTimeString()]]]));
+        $siat->shouldReceive('cufd')->once()->andReturn(json_encode(['estado' => 'success', 'resultado' => ['RespuestaCufd' => ['transaccion' => true, 'codigo' => 'NUEVO', 'codigoInterno' => 'INTERNO3', 'codigoControl' => 'BB', 'direccion' => 'Calle', 'fechaVigencia' => now()->addDay()->toDateTimeString()]]]));
         if ($rechazoInicial) {
             $siat->shouldReceive('registroEventoSignificativo')->once()->andReturn(['transaccion' => false, 'mensajesList' => ['descripcion' => 'Rechazado']]);
         }
         $siat->shouldReceive('registroEventoSignificativo')->once()->andReturn(['transaccion' => true, 'codigoRecepcionEventoSignificativo' => 123]);
-        $this->transporte->shouldReceive('ejecutar')->once()->with('recepcionPaqueteFactura', Mockery::any(), Mockery::on(function (array $solicitud): bool {
+        $this->transporte->shouldReceive('ejecutar')->once()->with('recepcionPaqueteFactura', Mockery::any(), Mockery::on(function (array $solicitud) use ($version): bool {
             $this->assertSame('123', $solicitud['codigoEvento']);
             $this->assertSame(2, $solicitud['cantidadFacturas']);
             $this->assertSame('NUEVO', $solicitud['cufd']);
             $archivo = gzdecode($solicitud['archivo']);
+            if ($version === 'V3') {
+                $this->assertSame(2, substr_count($archivo, '<montoaPagar>8.00</montoaPagar>'));
+                $this->assertSame(2, substr_count($archivo, '<complemento>0</complemento>'));
+                $this->assertSame(2, substr_count($archivo, '<iva>0.92</iva>'));
+            }
             $this->assertSame(2, substr_count($archivo, '<codigoExcepcion>0</codigoExcepcion>'));
 
             return true;
-        }), 'V2')->andReturn($this->respuesta(901));
+        }), $version)->andReturn($this->respuesta(901));
         $observacion = $this->respuesta(904);
         $mensajes = [['codigo' => 1037, 'descripcion' => 'NIT inválido', 'numeroArchivo' => 0]];
         if ($rechazoInicial) {
             $mensajes[] = ['codigo' => 1037, 'descripcion' => 'Otro NIT inválido', 'numeroArchivo' => 1];
         }
         $observacion['resultado']['RespuestaServicioFacturacion']['mensajesList'] = $rechazoInicial ? $mensajes : $mensajes[0];
-        $this->transporte->shouldReceive('ejecutar')->times(3)->with('validacionRecepcionPaqueteFactura', Mockery::any(), Mockery::subset(['codigoRecepcion' => 'RECEPCION']), 'V2')->andReturn($this->respuesta(901), $observacion, $rechazoInicial ? $this->respuesta(908) : $observacion);
+        $this->transporte->shouldReceive('ejecutar')->times(3)->with('validacionRecepcionPaqueteFactura', Mockery::any(), Mockery::subset(['codigoRecepcion' => 'RECEPCION']), $version)->andReturn($this->respuesta(901), $observacion, $rechazoInicial ? $this->respuesta(908) : $observacion);
         $this->assertDatabaseCount('eventos_significativos', 0);
         $this->assertDatabaseCount('cufds', 1);
         if ($rechazoInicial) {
@@ -335,8 +507,8 @@ class EmisionFacturaTest extends TestCase
                 $this->assertSame('123', $solicitud['codigoEvento']);
 
                 return true;
-            }), 'V2')->andReturn($nueva);
-            $this->transporte->shouldReceive('ejecutar')->once()->with('validacionRecepcionPaqueteFactura', Mockery::any(), Mockery::subset(['codigoRecepcion' => 'NUEVA']), 'V2')->andReturn($this->respuesta(908));
+            }), $version)->andReturn($nueva);
+            $this->transporte->shouldReceive('ejecutar')->once()->with('validacionRecepcionPaqueteFactura', Mockery::any(), Mockery::subset(['codigoRecepcion' => 'NUEVA']), $version)->andReturn($this->respuesta(908));
         }
         $this->postJson(route('evento_significativo.registrar', [1, 'reenviar' => 1]))->assertOk();
         $this->assertSame($rechazoInicial ? 'RECEPCION' : 'NUEVA', $pendiente->fresh()->codigo_recepcion_paquete);
@@ -583,6 +755,7 @@ class EmisionFacturaTest extends TestCase
     public function test_impresion_v3_incluye_precio_neto_e_iva_en_ambos_formatos(): void
     {
         config(['control.VERSION' => 'V3']);
+        DB::table('tarifarios')->update(['precio' => 8]);
         foreach (['cufds', 'cuis', 'url_apis_servicios_siat'] as $tabla) {
             DB::table($tabla)->update(['version' => 'V3']);
         }
@@ -591,7 +764,7 @@ class EmisionFacturaTest extends TestCase
         config(['control.VERSION' => 'V2']);
         foreach (['carta', 'rollo'] as $formato) {
             $this->get('/parqueo/facturas/1/imprimir/'.$formato)->assertOk()->assertSee('Totales V3')
-                ->assertSee('SUBTOTAL NETO')->assertSee('TOTAL PRECIO NETO')->assertSee('IVA (13%)')->assertSee('13.00')->assertSee('113.00');
+                ->assertSee('SUBTOTAL NETO')->assertSee('TOTAL PRECIO NETO')->assertSee('IVA (13%)')->assertSee('7.08')->assertSee('0.92')->assertSee('8.00');
         }
     }
 

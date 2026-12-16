@@ -57,7 +57,7 @@
             > --}}
 
             <div class="receipt-line">
-                <span>Subtotal</span>
+                <span>{{ config('control.VERSION') === 'V3' ? 'Tarifa con IVA' : 'Subtotal' }}</span>
                 <strong id="charge-subtotal">Bs 0,00</strong>
             </div>
 
@@ -71,10 +71,16 @@
                 <strong id="charge-surcharge">Bs 0,00</strong>
             </div>
 
-            <div class="receipt-line" id="charge-iva-line" hidden>
-                <span>IVA (13%)</span>
-                <strong id="charge-iva">Bs 0,00</strong>
-            </div>
+            @if (config('control.VERSION') === 'V3')
+                <div class="receipt-line">
+                    <span>Subtotal sin IVA</span>
+                    <strong id="charge-net">Bs 0,00</strong>
+                </div>
+                <div class="receipt-line" id="charge-iva-line" hidden>
+                    <span>IVA (13%) incluido</span>
+                    <strong id="charge-iva">Bs 0,00</strong>
+                </div>
+            @endif
 
             <div class="receipt-total">
                 <span>Total a pagar</span>
@@ -92,6 +98,8 @@
         </div>
 
         <div id="charge-fiscal-fields">
+            <p id="charge-emission-warning" role="alert" class="alert alert-warning"
+                data-piloto="{{ config('control.VERSION') === 'V3' && (int) config('control.AMBIENTE') === 2 ? '1' : '0' }}" hidden></p>
             <h3>Datos de facturación</h3>
 
             <div class="charge-billing-grid">

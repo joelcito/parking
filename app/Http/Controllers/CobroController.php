@@ -257,6 +257,8 @@ class CobroController extends Controller
                     'descuento' => $resultado['descuento'],
                     'multa' => $resultado['multa'],
                     'iva' => $resultado['iva'],
+                    'precio_neto' => $resultado['precio_neto'] ?? null,
+                    'aviso_emision' => $resultado['aviso_emision'] ?? null,
                     'monto_total' => $factura->monto_total,
                     'minutos_estancia' => $resultado['minutos_estancia'] ?? null,
                     'cobro' => $resultado['cobro'],
@@ -298,6 +300,13 @@ class CobroController extends Controller
         EmisionFacturaService $emisionService
     ): JsonResponse {
         try {
+
+            dd(
+                $request,
+                $factura,
+                $facturaService,
+                $emisionService
+            );
             // Recuperar el cobro original y su recepción.
             $factura->load('recepcion.auto');
 
@@ -378,6 +387,7 @@ class CobroController extends Controller
             $requiereOffline = $request->input('tipo_facturacion') === 'offline';
 
             $datos = $request->validate([
+                'prueba_redondeo' => ['nullable', 'integer', 'in:5,7'],
                 'nit_cliente' => [
                     'required',
                     'string',
@@ -636,6 +646,8 @@ class CobroController extends Controller
                         'multa' => $resultado['multa'],
                         'monto_total' => $resultado['monto_total'],
                         'iva' => $resultado['iva'],
+                        'precio_neto' => $resultado['precio_neto'],
+                        'aviso_emision' => $resultado['aviso_emision'],
                         'cobro' => $resultado['cobro'],
                         'puede_salir_sin_cobro' => $puedeSalirSinCobro,
                         'minutos_tolerancia' => $minutosTolerancia,
@@ -718,6 +730,8 @@ class CobroController extends Controller
                     'multa' => $resultado['multa'],
                     'monto_total' => $resultado['monto_total'],
                     'iva' => $resultado['iva'],
+                    'precio_neto' => $resultado['precio_neto'],
+                    'aviso_emision' => $resultado['aviso_emision'],
                     'cobro' => $resultado['cobro'],
                     'puede_salir_sin_cobro' => $puedeSalirSinCobro,
                     'minutos_tolerancia' => $minutosTolerancia,
@@ -829,6 +843,7 @@ class CobroController extends Controller
 
         $datos = $request->validate([
             'requiere_factura' => ['required', 'boolean'],
+            'prueba_redondeo' => ['nullable', 'integer', 'in:5,7'],
 
             'ticket_perdido' => ['required', 'boolean'],
             'descuento' => ['nullable', 'numeric', 'min:0'],

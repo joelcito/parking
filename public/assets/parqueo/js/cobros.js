@@ -33,6 +33,21 @@ let facturaPendienteActual = null;
             });
         }
 
+        function mostrarImportes(datos) {
+            $('#charge-emission-warning').text(datos.aviso_emision || '').prop('hidden', !datos.aviso_emision)
+                .data('importe', Number(datos.monto_total));
+            $('#charge-subtotal').text(formatoMoneda(datos.subtotal));
+            $('#charge-discount-display').text(formatoMoneda(datos.descuento));
+            $('#charge-surcharge').text(formatoMoneda(datos.multa));
+            $('#charge-total').text(formatoMoneda(datos.monto_total));
+            const total = Number(datos.monto_total);
+            const iva = Number(datos.iva || 0);
+            const neto = Number(datos.precio_neto ?? (total - iva));
+            $('#charge-net').text(formatoMoneda(neto));
+            $('#charge-iva-line').prop('hidden', !Number(datos.iva));
+            $('#charge-iva').text(formatoMoneda(datos.iva));
+        }
+
         function formatoDuracion(minutos) {
             minutos = Number(minutos || 0);
             const horas = Math.floor(minutos / 60);
@@ -87,7 +102,7 @@ function imprimirComprobanteSalida(datos) {
 
 
 
-        
+
 function mostrarRecepciones(recepciones) {
     const $tbody = $('#charges-tbody');
 
@@ -234,10 +249,12 @@ order: [[2, 'desc']],
             $('#charge-surcharge').text(formatoMoneda(0));
             $('#charge-total').text(formatoMoneda(0));
             $('#charge-iva-line').prop('hidden', true);
+            $('#charge-net').text(formatoMoneda(0));
+            $('#charge-emission-warning').empty().prop('hidden', true);
             $('#charge-iva').text(formatoMoneda(0));
         }
 
-        
+
 function prepararBotonSalidaTolerancia() {
     // Evitar botones duplicados.
     $('#charge-exit-tolerance').remove();
@@ -344,12 +361,7 @@ function prepararBotonSalidaTolerancia() {
                         formatoDuracion(datos.minutos_estancia)
                     );
 
-                    $('#charge-subtotal').text(formatoMoneda(datos.subtotal));
-                    $('#charge-discount-display').text(formatoMoneda(datos.descuento));
-                    $('#charge-surcharge').text(formatoMoneda(datos.multa));
-                    $('#charge-total').text(formatoMoneda(datos.monto_total));
-                    $('#charge-iva-line').prop('hidden', !Number(datos.iva));
-                    $('#charge-iva').text(formatoMoneda(datos.iva));
+                    mostrarImportes(datos);
 
                     calculoValido = true;
                 })
@@ -587,7 +599,7 @@ if (modoFormulario === 'cobro') {
                     dropdownParent: $('body')
                 });
             });
-                        
+
 
             $form[0].reset();
             reiniciarVerificacionNit();
@@ -621,7 +633,21 @@ $(document).on('submit', '#charge-form', function (event) {
     $form = $(this);
     event.preventDefault();
 
-    // MODO: EMITIR UNA FACTURA DE UN COBRO YA PAGADO.
+    const $aviso = $('#charge-emission-warning');
+    const avisoEmision = $aviso.text();
+    let pruebaRedondeo = null;
+    // if (avisoEmision && (modoFormulario === 'emision' || $('#charge-requires-invoice').val() === '1')) {
+    //     const importe = $aviso.data('importe');
+    //     if ($aviso.attr('data-piloto') !== '1' || $('#charge-emission').val() !== 'online' || ![5, 7].includes(importe)) {
+    //         notify(avisoEmision, 'warning');
+    //         return;
+    //     }
+    //     if (!window.confirm(avisoEmision + '\n\n¿Probar este total en el piloto del SIAT? Si se acepta, se registrará la factura en el sistema.')) {
+    //         return;
+    //     }
+    //     pruebaRedondeo = importe;
+    // }
+
     if (modoFormulario === 'emision') {
         if (!facturaPendienteActual) {
             notify('No se identificó la factura pendiente.', 'error');
@@ -660,6 +686,7 @@ $(document).on('submit', '#charge-form', function (event) {
             tipo_documento: $('#charge-document-type').val(),
             tipo_moneda: $('#charge-currency').val(),
             complemento: $('#charge-complement').val() || '',
+            prueba_redondeo: pruebaRedondeo,
             excepcion: $('#charge-exception').is(':checked') ? 1 : 0,
             tipo_facturacion: $('#charge-emission').val(),
             fecha_emision_offLine: $('#charge-offline-date').val(),
@@ -789,6 +816,7 @@ $(document).on('submit', '#charge-form', function (event) {
             tipo_documento: $('#charge-document-type').val(),
             tipo_moneda: $('#charge-currency').val(),
             complemento: $('#charge-complement').val(),
+            prueba_redondeo: pruebaRedondeo,
             excepcion: $('#charge-exception').is(':checked') ? 1 : 0,
             tipo_facturacion: $('#charge-emission').val(),
             fecha_emision_offLine: $('#charge-offline-date').val(),
@@ -873,7 +901,7 @@ if (!requiereFactura) {
         });
 });
 
-       
+
 
 
 $(document).on('click', '[data-emit-invoice]', function () {
@@ -983,12 +1011,7 @@ $(document).on('click', '[data-emit-invoice]', function () {
                             formatoDuracion(datos.minutos_estancia)
                         );
 
-                        $('#charge-subtotal').text(formatoMoneda(datos.subtotal));
-                        $('#charge-discount-display').text(formatoMoneda(datos.descuento));
-                        $('#charge-surcharge').text(formatoMoneda(datos.multa));
-                        $('#charge-total').text(formatoMoneda(datos.monto_total));
-                        $('#charge-iva-line').prop('hidden', !Number(datos.iva));
-                        $('#charge-iva').text(formatoMoneda(datos.iva));
+                        mostrarImportes(datos);
 
                         datosFacturacion(datos.facturacion);
 

@@ -6,9 +6,17 @@ use App\Models\Recepcion;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Carbon\Carbon;
+use App\Services\FacturaService;
 
 class HistorialController extends Controller
 {
+
+protected FacturaService $facturaService;
+
+public function __construct(FacturaService $facturaService)
+{
+    $this->facturaService = $facturaService;
+}
     public function index(Request $request): JsonResponse
     {
         $request->validate([
@@ -100,11 +108,33 @@ class HistorialController extends Controller
             ->orderByDesc('fecha_hora_ingreso')
             ->get();
 
+            
         $registros = $recepciones->map(function ($recepcion) {
+         
             $auto = $recepcion->auto;
             $espacio = $recepcion->espacio;
             $piso = $espacio?->piso;
             $factura = $recepcion->factura;
+
+            // Importe real o estimado del parqueo.
+            $total = 0;
+
+            if (
+                $recepcion->estado === 'activo' &&
+                $auto?->categoria_parqueo === 'cliente'
+            ) {
+                // Calcular el importe hasta el momento actual.
+                // No genera factura ni registra ningún cobro.
+                $resultado = $this->facturaService->calcularMontoACobrar(
+                    $recepcion
+                );
+
+                $total = (float) $resultado['monto_total'];
+
+            } elseif ($factura) {
+                // Para recepciones finalizadas, conservar el importe registrado.
+                $total = (float) $factura->monto_total;
+            }
 
             $fechaIngreso = $recepcion->fecha_hora_ingreso;
             $fechaSalida = $recepcion->fecha_hora_salida;
@@ -157,7 +187,7 @@ class HistorialController extends Controller
                 'estado' => $recepcion->estado,
                 'estado_texto' => $estadoTexto,
 
-                'total' => $factura?->monto_total ?? 0,
+               'total' => $total,
                 'metodo_pago' => $factura?->metodo_pago ?? '—',
 
                 'factura' => $factura
@@ -165,10 +195,14 @@ class HistorialController extends Controller
                     : 'Sin factura',
             ];
         });
+        $totalGeneral = round(
+            $registros->sum('total'),
+            2
+        );
 
         return response()->json([
             'success' => true,
-            'total' => $registros->count(),
+            'total' => $totalGeneral,
             'registros' => $registros,
         ]);
     }

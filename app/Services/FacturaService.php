@@ -61,9 +61,7 @@ private function calcularTarifaCompleta(
         );
     }
 
-    // La duración del bloque adicional se obtiene de la primera tarifa.
     $primeraTarifa = $tarifas->first();
-
     $minutosPorBloqueAdicional =
         (int) $primeraTarifa->hasta_minutos
         - (int) $primeraTarifa->desde_minutos;
@@ -73,8 +71,6 @@ private function calcularTarifaCompleta(
             "La duración de la primera tarifa de {$tipoVehiculo} no es válida."
         );
     }
-
-    // Si sale dentro del tiempo de tolerancia, no se cobra estadía.
     if ($minutos <= $minutosTolerancia) {
         return [
             'minutos_cobrados' => 0,
@@ -94,8 +90,6 @@ private function calcularTarifaCompleta(
 
     $diasCompletos = intdiv($minutos, $minutosPorDia);
     $minutosRestantes = $minutos % $minutosPorDia;
-
-    // Buscar tarifas sin extender sus rangos mediante la tolerancia.
     $buscarTarifa = function (int $minutosEvaluados) use ($tarifas) {
         foreach ($tarifas as $tarifa) {
             if (
@@ -110,7 +104,6 @@ private function calcularTarifaCompleta(
     };
 
 $tarifaDiaria = (float) $configuracion->tarifa_diaria;
-
     if ($diasCompletos > 0 && $tarifaDiaria <= 0) {
         throw new \Exception(
             "La tarifa diaria configurada para {$tipoVehiculo} no es válida."
@@ -118,17 +111,13 @@ $tarifaDiaria = (float) $configuracion->tarifa_diaria;
     }
 
     $montoDiario = $diasCompletos * $tarifaDiaria;
-
     $tarifaRestante = null;
     $montoRestante = 0;
     $bloquesAdicionales = 0;
 
     if ($minutosRestantes > 0) {
         if ($diasCompletos > 0) {
-            // Después de cada día completo se repite la primera tarifa
-            // por bloques de su propia duración.
             $tarifaRestante = $primeraTarifa;
-
             $bloquesAdicionales = (int) ceil(
                 $minutosRestantes / $minutosPorBloqueAdicional
             );
@@ -136,22 +125,18 @@ $tarifaDiaria = (float) $configuracion->tarifa_diaria;
             $montoRestante = $bloquesAdicionales
                 * (float) $tarifaRestante->precio;
         } else {
-            // Durante las primeras 24 horas se aplica el tarifario normal.
             $tarifaRestante = $buscarTarifa($minutosRestantes);
-
             if (! $tarifaRestante) {
                 throw new \Exception(
                     "No existe tarifa aplicable para {$tipoVehiculo} "
                     ."con {$minutosRestantes} minutos."
                 );
             }
-
             $montoRestante = (float) $tarifaRestante->precio;
         }
     }
 
     $subtotal = round($montoDiario + $montoRestante, 2);
-
     return [
         'minutos_cobrados' => $minutos,
         'dias_completos' => $diasCompletos,
@@ -167,7 +152,6 @@ $tarifaDiaria = (float) $configuracion->tarifa_diaria;
         'precio' => $subtotal,
     ];
 }
-
 
     public function listar(): Collection
     {
@@ -225,8 +209,6 @@ $tarifaDiaria = (float) $configuracion->tarifa_diaria;
             'Solo los vehículos de clientes generan cobros y facturas.'
         );
     }
-
-    // Obtener la duración real de la estancia.
     if ($recepcion->estado === 'activo') {
         $minutos = (int) Carbon::parse(
             $recepcion->fecha_hora_ingreso
@@ -237,12 +219,7 @@ $tarifaDiaria = (float) $configuracion->tarifa_diaria;
     }
 
     $configuracion = $this->obtenerConfiguracionCobro($auto->tipo);
-
     if ($ticketPerdido) {
-        /*
-         * Ticket extraviado:
-         * no se cobra la estadía, solamente el importe configurado.
-         */
         $cobro = [
             'minutos_cobrados' => 0,
             'dias_completos' => 0,
@@ -392,22 +369,18 @@ public function registrarCobro(
             'hasta_minutos' => $cobro['hasta_minutos'],
             'precio_aplicado' => $cobro['precio'],
             'descripcion_tarifa' => implode(' + ', $descripcion),
-
             'subtotal' => $resultado['subtotal'],
             'descuento' => $resultado['descuento'],
             'ticket_perdido' => $ticketPerdido,
             'multa_ticket_perdido' => $resultado['multa'],
             'monto_total' => $resultado['monto_total'],
             'iva' => $resultado['iva'],
-
             'metodo_pago' => $metodoPago,
             'fecha_pago' => now(),
             'fecha_emision' => null,
-
             'estado' => 'pagada',
             'estado_facturacion' => 'pendiente',
             'datos_calculo' => $datosCalculo,
-
             'usuario_creador_id' => auth()->id(),
         ]);
 
@@ -454,87 +427,87 @@ public function registrarCobro(
             }
 
             $facturaExistente = Factura::where(
-    'recepcion_id',
-    $recepcionActual->id
-)->lockForUpdate()->first();
+                'recepcion_id',
+                $recepcionActual->id
+            )->lockForUpdate()->first();
 
-if (! $facturaExistente) {
-    throw new \Exception(
-        'No existe un pago registrado para esta recepción.'
-    );
-}
+            if (! $facturaExistente) {
+                throw new \Exception(
+                    'No existe un pago registrado para esta recepción.'
+                );
+            }
 
-if ($facturaExistente->estado !== 'pagada') {
-    throw new \Exception(
-        'El pago de esta recepción no se encuentra confirmado.'
-    );
-}
+            if ($facturaExistente->estado !== 'pagada') {
+                throw new \Exception(
+                    'El pago de esta recepción no se encuentra confirmado.'
+                );
+            }
 
-if ($facturaExistente->estado_facturacion !== 'pendiente') {
-    throw new \Exception(
-        'Este pago ya tiene una factura emitida.'
-    );
-}
+            if ($facturaExistente->estado_facturacion !== 'pendiente') {
+                throw new \Exception(
+                    'Este pago ya tiene una factura emitida.'
+                );
+            }
 
-$emision = $datosFactura['emision'] ?? null;
+            $emision = $datosFactura['emision'] ?? null;
 
-if (! is_array($emision)) {
-    throw new \Exception(
-        'No se recibieron los datos de emisión fiscal.'
-    );
-}
+            if (! is_array($emision)) {
+                throw new \Exception(
+                    'No se recibieron los datos de emisión fiscal.'
+                );
+            }
 
-if (
-    empty($emision['cabecera']['fechaEmision']) ||
-    empty($emision['numero']) ||
-    empty($emision['cuf']) ||
-    empty($emision['xml'])
-) {
-    throw new \Exception(
-        'Los datos de emisión fiscal están incompletos.'
-    );
-}
+            if (
+                empty($emision['cabecera']['fechaEmision']) ||
+                empty($emision['numero']) ||
+                empty($emision['cuf']) ||
+                empty($emision['xml'])
+            ) {
+                throw new \Exception(
+                    'Los datos de emisión fiscal están incompletos.'
+                );
+            }
 
-if (
-    ! isset($emision['datos']) ||
-    ! is_array($emision['datos']) ||
-    ! isset($emision['cabecera']['codigoMetodoPago']) ||
-    ! isset($emision['detalles']) ||
-    ! is_array($emision['detalles'])
-) {
-    throw new \Exception(
-        'La información fiscal de la emisión está incompleta.'
-    );
-}
+            if (
+                ! isset($emision['datos']) ||
+                ! is_array($emision['datos']) ||
+                ! isset($emision['cabecera']['codigoMetodoPago']) ||
+                ! isset($emision['detalles']) ||
+                ! is_array($emision['detalles'])
+            ) {
+                throw new \Exception(
+                    'La información fiscal de la emisión está incompleta.'
+                );
+            }
 
-$camposEmision = [
-    'version',
-    'sucursal_id',
-    'punto_venta_id',
-    'ambiente',
-    'cufd_id',
-    'estado',
-    'respuesta',
-    'calculo',
-    'cafc',
-];
+            $camposEmision = [
+                'version',
+                'sucursal_id',
+                'punto_venta_id',
+                'ambiente',
+                'cufd_id',
+                'estado',
+                'respuesta',
+                'calculo',
+                'cafc',
+            ];
 
-foreach ($camposEmision as $campo) {
-    if (! array_key_exists($campo, $emision)) {
-        throw new \Exception(
-            "Falta el campo obligatorio de emisión: {$campo}."
-        );
-    }
-}
+            foreach ($camposEmision as $campo) {
+                if (! array_key_exists($campo, $emision)) {
+                    throw new \Exception(
+                        "Falta el campo obligatorio de emisión: {$campo}."
+                    );
+                }
+            }
 
-if (
-    ! is_array($emision['calculo']) ||
-    ! array_key_exists('iva', $emision['calculo'])
-) {
-    throw new \Exception(
-        'El cálculo fiscal de la emisión está incompleto.'
-    );
-}
+            if (
+                ! is_array($emision['calculo']) ||
+                ! array_key_exists('iva', $emision['calculo'])
+            ) {
+                throw new \Exception(
+                    'El cálculo fiscal de la emisión está incompleto.'
+                );
+            }
 
             $camposObligatorios = [
                 'recepcion_id',
@@ -589,41 +562,38 @@ if (
                 throw new \Exception('Los datos de tarifa son inválidos.');
             }
 
-            // Recalcular los importes utilizando la configuración vigente.
-            // Recuperar el cálculo original registrado al realizar el pago.
             $resultado = $facturaExistente->datos_calculo;
-
             if (! is_array($resultado) || empty($resultado['cobro'])) {
                 throw new \Exception(
                     'No se encontraron los datos originales del cálculo del pago.'
                 );
             }
             if (
-    round((float) $datoCobro['descuento'], 2) !==
-    round((float) $facturaExistente->descuento, 2)
-) {
-    throw new \Exception(
-        'El descuento no coincide con el pago registrado.'
-    );
-}
+                round((float) $datoCobro['descuento'], 2) !==
+                round((float) $facturaExistente->descuento, 2)
+            ) {
+                throw new \Exception(
+                    'El descuento no coincide con el pago registrado.'
+                );
+            }
 
-if (
-    $datoCobro['ticket_perdido'] !==
-    (bool) $facturaExistente->ticket_perdido
-) {
-    throw new \Exception(
-        'El indicador de ticket perdido no coincide con el pago registrado.'
-    );
-}
+            if (
+                $datoCobro['ticket_perdido'] !==
+                (bool) $facturaExistente->ticket_perdido
+            ) {
+                throw new \Exception(
+                    'El indicador de ticket perdido no coincide con el pago registrado.'
+                );
+            }
 
-if (
-    $datoCobro['metodo_pago'] !==
-    $facturaExistente->metodo_pago
-) {
-    throw new \Exception(
-        'El método de pago no coincide con el pago registrado.'
-    );
-}
+            if (
+                $datoCobro['metodo_pago'] !==
+                $facturaExistente->metodo_pago
+            ) {
+                throw new \Exception(
+                    'El método de pago no coincide con el pago registrado.'
+                );
+            }
 
             if ((int) $datoCobro['minutos_estancia'] !== $resultado['minutos_estancia']) {
                 throw new \Exception(
@@ -661,8 +631,8 @@ if (
             $cobro = $resultado['cobro'];
 
           $tarifaRestante = ! empty($cobro['tarifa_restante'])
-    ? (object) $cobro['tarifa_restante']
-    : null;
+            ? (object) $cobro['tarifa_restante']
+            : null;
 
             $descripcionTarifa = $datosFactura['descripcion_tarifa']
                 ?? null;
@@ -752,7 +722,7 @@ if (
             
             $facturaExistente->update($facturaData);
             $factura = $facturaExistente->fresh();
-            
+
            foreach ($emision['detalles'] as $detalle) {
                 DB::table('factura_detalles')->insert([
                     'factura_id' => $factura->id,
@@ -832,9 +802,7 @@ if (
             }
 
             $data['usuario_modificador_id'] = $usuarioModificadorId;
-
             $facturaActual->update($data);
-
             return $facturaActual->fresh();
         });
     }

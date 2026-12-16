@@ -88,6 +88,7 @@ function imprimirComprobanteSalida(datos) {
 
 
         
+
 function mostrarRecepciones(recepciones) {
     const $tbody = $('#charges-tbody');
 
@@ -139,7 +140,7 @@ function mostrarRecepciones(recepciones) {
             factura.estado === 'pagada' &&
             factura.estado_facturacion === 'pendiente'
         ) {
-           estadoTexto = 'Pagado · Pendiente de factura';
+            estadoTexto = 'Pagado · Pendiente de factura';
 
             accion = `
                 <button type="button" class="text-button btn-emit-invoice"
@@ -148,14 +149,9 @@ function mostrarRecepciones(recepciones) {
                     <span>Emitir factura</span>
                 </button>
             `;
-        } else if (
-            factura &&
-            factura.estado === 'pagada'
-        ) {
+        } else if (factura && factura.estado === 'pagada') {
             estadoTexto = 'Pagado · Facturado';
-            accion = `
-                <span class="badge">Facturado</span>
-            `;
+            accion = `<span class="badge">Facturado</span>`;
         } else if (factura && factura.estado === 'anulada') {
             estadoTexto = 'Finalizado · Factura anulada';
             accion = '—';
@@ -191,42 +187,29 @@ function mostrarRecepciones(recepciones) {
 }
 
 
+
         function cargarRecepciones() {
-        const tabla = $('#charges-table');
+    const $tabla = $('#charges-table');
+    const tabla = $tabla[0];
 
-        request({
-            url: urls.listado,
-            method: 'GET',
-            data: {
-                all: 1
-            }
-        })
-        .done(function (response) {
-            if ($.fn.DataTable.isDataTable(tabla)) {
-                tabla.DataTable().destroy();
-            }
-            mostrarRecepciones(response.recepciones);
-            tabla.DataTable({
-                pageLength: 10,
-                lengthMenu: [10, 25, 50, 100],
-                ordering: true,
-order: [[2, 'desc']],
-                searching: true,
-                language: {
-                    url: '//cdn.datatables.net/plug-ins/1.13.8/i18n/es-ES.json'
-                },
-                columnDefs: [
-                    {
-                        orderable: false,
-                        searchable: false,
-                        targets: [5]
-                    }
-                ]
-            });
+    request({
+        url: urls.listado,
+        method: 'GET',
+        data: { all: 1 }
+    })
+    .done(function (response) {
 
-        })
-        .fail(mostrarErrores);
-    }
+        if ($.fn.dataTable.isDataTable(tabla)) {
+            $tabla.DataTable().destroy();
+        }
+
+        mostrarRecepciones(response.recepciones || []);
+
+        window.Parqueo.initWidgets($tabla.closest('.table-wrap'));
+
+    })
+    .fail(mostrarErrores);
+}
         function limpiarImportes() {
             $('#charge-duration').text('—');
             $('#charge-subtotal').text(formatoMoneda(0));

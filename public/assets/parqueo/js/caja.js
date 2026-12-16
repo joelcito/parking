@@ -43,7 +43,7 @@ $(document).ready(function () {
                 // Existe una caja abierta.
                 const caja = respuesta.caja;
                 const totales = respuesta.totales;
-saldoEsperadoCierre = Number(totales.saldo_esperado || 0);
+                saldoEsperadoCierre = Number(totales.saldo_esperado || 0);
                 $('#panel-sin-caja').hide();
                 $('#panel-caja-abierta').show();
                 $('#btn-cerrar-caja').show();
@@ -138,15 +138,18 @@ saldoEsperadoCierre = Number(totales.saldo_esperado || 0);
 
             respuesta.cajas.forEach(function (caja) {
 
-                const responsableApertura =
-                    caja.usuario_apertura?.nombre ||
-                    caja.usuario_apertura?.name ||
-                    '--';
+                function nombreCompleto(usuario) {
+                    if (!usuario) return '--';
 
-                const responsableCierre =
-                    caja.usuario_cierre?.nombre ||
-                    caja.usuario_cierre?.name ||
-                    '--';
+                    return [
+                        usuario.nombres,
+                        usuario.ap_paterno,
+                        usuario.ap_materno
+                    ].filter(Boolean).join(' ') || '--';
+                }
+
+                const responsableApertura = nombreCompleto(caja.usuario_apertura);
+                const responsableCierre = nombreCompleto(caja.usuario_cierre);
 
                 const fechaApertura = caja.fecha_apertura
                     ? new Date(caja.fecha_apertura).toLocaleString('es-BO')
@@ -200,52 +203,54 @@ saldoEsperadoCierre = Number(totales.saldo_esperado || 0);
     });
 }
 
-   // Abrir modal de cierre.
+
+// Abrir modal de cierre.
 $(document).on('click.caja', '#btn-cerrar-caja', function (e) {
     e.preventDefault();
-
     const $modal = window.Parqueo.openModal('cash-close');
-
     if (!$modal) {
         console.error('No se pudo abrir el modal de cierre.');
         return;
     }
-
-    // Consultar los importes actualizados.
     $.ajax({
         url: config.actual,
         method: 'GET',
         dataType: 'json',
-
         success: function (respuesta) {
             if (!respuesta.caja) {
-                Swal.fire('Caja no disponible', 'No existe una caja abierta.', 'warning');
+                Swal.fire(
+                    'Caja no disponible',
+                    'No existe una caja abierta.',
+                    'warning'
+                );
+
                 window.Parqueo.closeModal();
                 consultarCaja();
                 return;
             }
 
             const totales = respuesta.totales;
-
-            $modal.find('#cierre-fondo').text(
-                formatoMoneda(totales.fondo_inicial)
+            saldoEsperadoCierre = Number(
+                totales.saldo_esperado || 0
             );
-
-            $modal.find('#cierre-ingresos').text(
-                formatoMoneda(totales.efectivo)
-            );
-
+            $modal.find('#cierre-fondo').text(formatoMoneda(totales.fondo_inicial));
+            $modal.find('#cierre-total-recaudado').text(formatoMoneda(totales.total_recaudado));
             $modal.find('#cierre-saldo-esperado').text(
                 formatoMoneda(totales.saldo_esperado)
             );
 
             $modal.find('#cash-count').val('');
             $modal.find('#cash-note').val('');
-            $modal.find('#cierre-diferencia').text(formatoMoneda(0));
+            $modal.find('#cierre-diferencia').text(
+                formatoMoneda(0)
+            );
         },
 
         error: function (xhr) {
-            console.error('Error al preparar el cierre:', xhr.responseText);
+            console.error(
+                'Error al preparar el cierre:',
+                xhr.responseText
+            );
 
             Swal.fire(
                 'Error',
@@ -258,7 +263,6 @@ $(document).on('click.caja', '#btn-cerrar-caja', function (e) {
     });
 });
 
-// Calcular diferencia mientras se escribe el efectivo contado.
 $(document).on('input.caja', '#cash-count', function () {
     const efectivoContado = Number($(this).val() || 0);
     const diferencia = efectivoContado - saldoEsperadoCierre;
@@ -266,13 +270,11 @@ $(document).on('input.caja', '#cash-count', function () {
     $('#cierre-diferencia').text(formatoMoneda(diferencia));
 });
 
-// Confirmar cierre.
+
 $(document).on('submit.caja', '#cash-form', function (e) {
     e.preventDefault();
-
     const $form = $(this);
     const boton = $form.find('#btn-confirmar-cierre');
-
     const datos = {
         efectivo_contado: $('#cash-count').val(),
         observaciones_cierre: $('#cash-note').val()
@@ -339,13 +341,10 @@ $(document).on('submit.caja', '#cash-form', function (e) {
         });
     });
 });
-    // Apertura de caja.
+    
     $('#form-abrir-caja').on('submit', function (e) {
-
         e.preventDefault();
-
         const boton = $('#btn-abrir-caja');
-
         const datos = {
             fondo_inicial: $('#fondo-inicial').val(),
             observaciones_apertura: $('#observaciones-apertura').val()
@@ -363,9 +362,7 @@ $(document).on('submit.caja', '#cash-form', function (e) {
             if (!resultado.isConfirmed) {
                 return;
             }
-
             boton.prop('disabled', true);
-
             $.ajax({
                 url: config.abrir,
                 method: 'POST',
@@ -375,32 +372,25 @@ $(document).on('submit.caja', '#cash-form', function (e) {
                 },
 
                 success: function (respuesta) {
-
                     Swal.fire({
                         icon: 'success',
                         title: 'Caja abierta',
                         text: respuesta.message
                     });
-
                     $('#form-abrir-caja')[0].reset();
-
                     consultarCaja();
                 },
 
                 error: function (xhr) {
-
                     let mensaje = 'No se pudo abrir la caja.';
-
                     if (xhr.responseJSON?.message) {
                         mensaje = xhr.responseJSON.message;
                     }
-
                     if (xhr.responseJSON?.errors) {
                         mensaje = Object.values(xhr.responseJSON.errors)
                             .flat()
                             .join('\n');
                     }
-
                     Swal.fire({
                         icon: 'error',
                         title: 'Error',
@@ -415,14 +405,7 @@ $(document).on('submit.caja', '#cash-form', function (e) {
         });
     });
 
-    // Consultar caja e historial al cargar la página.
 consultarCaja();
 cargarHistorialCajas();
 
-
-
-
 });
-
-
-

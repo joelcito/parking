@@ -308,12 +308,20 @@ public function consultarPorPlaca(Request $request): JsonResponse
                 'espacio_id' => ['required', 'integer', 'exists:espacios,id'],
             ]);
 
-                    try {
-                        $recepcion = DB::transaction(function () use ($validated) {
-                            $usuarioId = auth()->id();
+            try {
+            $recepcion = DB::transaction(function () use ($validated) {
+            $caja = \App\Models\Caja::abierta()
+                ->lockForUpdate()
+                ->first();
 
-                        $categoria = $validated['categoria_parqueo'];
+            if (!$caja) {
+                throw new \DomainException(
+                    'No se puede recepcionar vehículos. Primero debe abrir una caja.'
+                );
+            }
 
+            $usuarioId = auth()->id();
+            $categoria = $validated['categoria_parqueo'];
             $placa = strtoupper(
                 preg_replace('/\s+/', '', trim($validated['placa']))
             );

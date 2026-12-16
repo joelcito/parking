@@ -301,12 +301,12 @@ class CobroController extends Controller
     ): JsonResponse {
         try {
 
-            dd(
-                $request,
-                $factura,
-                $facturaService,
-                $emisionService
-            );
+            // dd(
+            //     $request,
+            //     $factura,
+            //     $facturaService,
+            //     $emisionService
+            // );
             // Recuperar el cobro original y su recepción.
             $factura->load('recepcion.auto');
 

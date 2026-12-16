@@ -17,9 +17,9 @@ use RuntimeException;
 
 class FacturaOfflineService
 {
-    public function __construct(private SiatFacturacionService $transporte) {}
+    public function __construct(private SiatFacturacionService $transporte, private FacturaXmlService $xml) {}
 
-    public function procesarEvento(object $evento): string
+    public function procesarEvento(object $evento, bool $reenviar = false): string
     {
         $codigo = (string) $evento->codigo_recepcion;
         $cufd = Cufd::findOrFail($evento->cufd_evento_id);
@@ -29,14 +29,25 @@ class FacturaOfflineService
             ->where('tipo_facturacion', 'offline')->whereIn('estado_siat', ['pendiente_envio', 'pendiente_validacion', 'observada'])
             ->whereBetween('fecha_emision', [$evento->fecha_ini_evento, $evento->fecha_fin_evento])
             ->where(fn (Builder $query): Builder => $query->whereNull('codigo_evento')->orWhere('codigo_evento', $codigo))
-            ->orderBy('id')->get(['id', 'cafc', 'codigo_recepcion_paquete']);
+            ->orderBy('id')->get(['id', 'cafc', 'codigo_recepcion_paquete', 'estado_siat', 'codigo_evento']);
         $estado = 'registrado';
+        if ($reenviar) {
+            $estado = match (true) {
+                $facturas->contains('estado_siat', 'pendiente_envio') => 'pendiente_envio',
+                $facturas->contains('estado_siat', 'pendiente_validacion') => 'pendiente_validacion',
+                default => 'registrado',
+            };
+            $facturas = $facturas->where('estado_siat', 'observada')->where('codigo_evento', $codigo);
+            if ($facturas->isEmpty()) {
+                throw new RuntimeException('No hay paquetes observados para reenviar en este evento.');
+            }
+        }
         foreach ($facturas->groupBy(fn (Factura $fila): string => $fila->cafc.'|'.$fila->codigo_recepcion_paquete) as $grupo) {
             foreach ($grupo->chunk(500) as $parte) {
-                $resultado = $this->enviarPaquete($parte->modelKeys(), $codigo);
+                $resultado = $this->enviarPaquete($parte->modelKeys(), $codigo, reenviar: $reenviar);
                 if ($resultado->estado_siat === 'observada') {
                     $estado = 'observado';
-                } elseif ($resultado->estado_siat !== 'aceptada' && $estado !== 'observado') {
+                } elseif ($resultado->estado_siat !== 'aceptada' && $estado === 'registrado') {
                     $estado = 'pendiente_validacion';
                 }
             }
@@ -51,11 +62,15 @@ class FacturaOfflineService
     }
 
     /** @param list<int> $ids */
-    private function enviarPaquete(array $ids, string $codigoEvento, ?string $codigoRecepcion = null): Factura
+    private function enviarPaquete(array $ids, string $codigoEvento, ?string $codigoRecepcion = null, bool $reenviar = false): Factura
     {
-        return DB::transaction(function () use ($ids, $codigoEvento, $codigoRecepcion): Factura {
+        return DB::transaction(function () use ($ids, $codigoEvento, $codigoRecepcion, $reenviar): Factura {
             $facturas = Factura::whereKey($ids)->orderBy('id')->lockForUpdate()->get();
             $factura = $facturas->firstOrFail();
+            if ($reenviar && $facturas->contains(fn (Factura $fila): bool => $fila->estado_siat !== 'observada'
+                || (string) $fila->codigo_evento !== $codigoEvento || ! $fila->codigo_recepcion_paquete)) {
+                throw new RuntimeException('El paquete debe estar observado y tener una recepción previa para reenviarse.');
+            }
             if ($facturas->count() !== count($ids) || $facturas->contains(fn (Factura $fila): bool => $fila->cufd_id !== $factura->cufd_id || $fila->cafc !== $factura->cafc ||
                 $fila->tipo_facturacion !== 'offline' || ! $fila->xml_fiscal || ! $fila->cuf ||
                 $fila->estado === 'anulada' || $fila->codigo_recepcion_paquete !== $factura->codigo_recepcion_paquete ||
@@ -74,6 +89,9 @@ class FacturaOfflineService
                 $anterior = 'emisiones/paquete-'.$id.'.json';
                 if ($disco->exists($anterior)) {
                     $detalle = json_decode($disco->get($anterior), true, flags: JSON_THROW_ON_ERROR);
+                    if (isset($detalle['recepcion_anterior']) && empty($detalle['recepcion']) && ! $codigoRecepcion) {
+                        throw new RuntimeException('Reenvío sin confirmar. Verifica la recepción en SIAT antes de continuar.');
+                    }
                     if (($detalle['ids'] ?? [$id]) !== $ids) {
                         throw new RuntimeException('Existe un envío anterior con otra composición. Revise la recepción antes de continuar.');
                     }
@@ -86,22 +104,39 @@ class FacturaOfflineService
                 throw new RuntimeException('Esta factura ya tiene un envío con otro evento significativo.');
             }
             $parametros = $this->parametros($factura);
-            $recepcion = $codigoRecepcion ?? $factura->codigo_recepcion_paquete ?? ($registro['recepcion'] ?? null);
+            $recepcion = $codigoRecepcion ?? ($registro['recepcion'] ?? $factura->codigo_recepcion_paquete);
             if ($registro && ! $recepcion) {
                 throw new RuntimeException('El envío anterior tiene respuesta incierta. Consulte SIAT y utilice --recepcion con el código del paquete; no se reenviará para evitar duplicados.');
             }
+            $respuesta = null;
+            $anterior = null;
+            if ($reenviar && $recepcion && $factura->estado_siat === 'observada' && $recepcion === $factura->codigo_recepcion_paquete) {
+                $respuesta = $this->consultarPaquete($parametros, $recepcion, $factura->version);
+                $validacion = $respuesta['resultado']['RespuestaServicioFacturacion'] ?? [];
+                if ((int) ($validacion['codigoEstado'] ?? 0) === 904
+                    && ($validacion['codigoRecepcion'] ?? $recepcion) === $recepcion
+                    && $facturas->every(fn (Factura $fila): bool => $fila->estado_siat === 'observada')) {
+                    $anterior = $recepcion;
+                    $this->guardar('emisiones/observado-'.$factura->id.'-'.hash('sha256', $recepcion).'.json', [
+                        'ids' => $ids, 'recepcion' => $recepcion, 'respuesta' => $respuesta,
+                        'cufs' => $facturas->pluck('cuf', 'id')->all(),
+                    ]);
+                    $recepcion = null;
+                    $respuesta = null;
+                }
+            }
             if (! $recepcion) {
                 $archivo = $this->crearPaquete($facturas);
-                $registro = ['ids' => $ids, 'evento' => $codigoEvento, 'estado' => 'enviando', 'recepcion' => null];
+                $registro = ['ids' => $ids, 'evento' => $codigoEvento, 'estado' => 'enviando', 'recepcion' => null, 'recepcion_anterior' => $anterior];
                 foreach ($ids as $id) {
                     $this->guardar('emisiones/paquete-'.$id.'.json', $registro);
                 }
-                $respuesta = $this->transporte->ejecutar('recepcionPaqueteFactura', 'SolicitudServicioRecepcionPaquete', array_merge($parametros, [
+                $envio = $this->transporte->ejecutar('recepcionPaqueteFactura', 'SolicitudServicioRecepcionPaquete', array_merge($parametros, [
                     'archivo' => $archivo, 'fechaEnvio' => now('America/La_Paz')->format('Y-m-d\TH:i:s.v'),
                     'hashArchivo' => hash('sha256', $archivo), 'cafc' => $factura->cafc,
                     'cantidadFacturas' => count($ids), 'codigoEvento' => $codigoEvento,
                 ]), $factura->version);
-                $resultado = $respuesta['resultado']['RespuestaServicioFacturacion'] ?? [];
+                $resultado = $envio['resultado']['RespuestaServicioFacturacion'] ?? [];
                 $recepcion = $resultado['codigoRecepcion'] ?? null;
                 $registro['recepcion'] = $recepcion;
                 foreach ($ids as $id) {
@@ -111,14 +146,7 @@ class FacturaOfflineService
                     throw new RuntimeException('SIAT no confirmó la recepción del paquete: '.json_encode($resultado, JSON_UNESCAPED_UNICODE));
                 }
             }
-            try {
-                $respuesta = $this->transporte->ejecutar('validacionRecepcionPaqueteFactura', 'SolicitudServicioValidacionRecepcionPaquete', array_merge($parametros, [
-                    'codigoRecepcion' => $recepcion,
-                ]), $factura->version);
-            } catch (\SoapFault|RuntimeException $error) {
-                report($error);
-                $respuesta = ['estado' => 'pendiente_validacion'];
-            }
+            $respuesta ??= $this->consultarPaquete($parametros, $recepcion, $factura->version);
             $resultado = $respuesta['resultado']['RespuestaServicioFacturacion'] ?? [];
             $estado = (int) ($resultado['codigoEstado'] ?? 0);
             foreach ($facturas as $fila) {
@@ -132,6 +160,22 @@ class FacturaOfflineService
 
             return $factura->fresh();
         });
+    }
+
+    /** @param array<string, int|string> $parametros
+     * @return array<string, mixed>
+     */
+    private function consultarPaquete(array $parametros, string $recepcion, string $version): array
+    {
+        try {
+            return $this->transporte->ejecutar('validacionRecepcionPaqueteFactura', 'SolicitudServicioValidacionRecepcionPaquete', array_merge($parametros, [
+                'codigoRecepcion' => $recepcion,
+            ]), $version);
+        } catch (\SoapFault|RuntimeException $error) {
+            report($error);
+
+            return ['estado' => 'pendiente_validacion'];
+        }
     }
 
     /** @return array<string, int|string> */
@@ -166,6 +210,7 @@ class FacturaOfflineService
         try {
             $tar = new PharData($disco->path($ruta));
             foreach ($facturas as $fila) {
+                $this->xml->validarCuf($fila->xml_fiscal, $fila->cuf);
                 $tar->addFromString($fila->cuf.'.xml', $fila->xml_fiscal);
             }
             unset($tar);

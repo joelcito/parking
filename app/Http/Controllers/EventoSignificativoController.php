@@ -62,7 +62,14 @@ class EventoSignificativoController extends Controller
             ->selectSub($pendientes->selectRaw('min(fecha_emision)'), 'primera_emision')
             ->orderByDesc('fecha_vigencia')->orderByDesc('id')->get();
 
-        return response()->json(['listado' => view('evento_significativo.ajaxListado', compact('eventos', 'cufds'))->render()]);
+        $observados = $eventos->where('estado', 'observado');
+        $paquetes = Factura::whereIn('cufd_id', $observados->pluck('cufd_evento_id'))
+            ->whereIn('codigo_evento', $observados->pluck('codigo_recepcion'))
+            ->where('estado_siat', 'observada')->orderBy('id')
+            ->get(['cufd_id', 'codigo_evento', 'codigo_recepcion_paquete', 'numero_fiscal', 'respuesta_siat'])
+            ->groupBy(['cufd_id', 'codigo_evento', 'codigo_recepcion_paquete']);
+
+        return response()->json(['listado' => view('evento_significativo.ajaxListado', compact('eventos', 'cufds', 'paquetes'))->render()]);
     }
 
     public function guardar(Request $request, EventoSignificativoService $servicio): JsonResponse
@@ -112,7 +119,7 @@ class EventoSignificativoController extends Controller
     {
         abort_unless($this->eventos($request)->where('e.id', $id)->exists(), 404);
         try {
-            return response()->json(['message' => $servicio->procesar($id)]);
+            return response()->json(['message' => $servicio->procesar($id, $request->boolean('reenviar'))]);
         } catch (\Throwable $error) {
             report($error);
             $mensaje = $error instanceof RuntimeException && ! $error instanceof \PDOException && ! $error instanceof \SoapFault ? $error->getMessage() : 'No se pudo confirmar la operación. Revisa el estado del evento.';

@@ -251,20 +251,43 @@ class EmisionFacturaTest extends TestCase
         $this->getJson(route('configuracion.show'))->assertOk()->assertJsonMissingPath('motivo_evento');
         $this->travel(10)->seconds();
         $this->getJson('/parqueo/cobros/1/calcular?tipo_facturacion=online')->assertOk()->assertJsonPath('data.facturacion.offlineConfigurado', true);
-        $this->postJson('/parqueo/cobros/1/confirmar', $this->datos())->assertOk()->assertJsonPath('data.estado_siat', 'pendiente_envio');
-        $this->assertDatabaseHas('facturas', ['tipo_facturacion' => 'offline', 'cufd_id' => 1]);
+        SiatTipoDocumentoIdentidad::factory()->create(['tipo_clasificador' => '5']);
+        $datosNit = array_merge($this->datos(), ['tipo_documento' => 5, 'excepcion' => false]);
+        $this->postJson('/parqueo/cobros/1/confirmar', $datosNit)->assertOk()->assertJsonPath('data.estado_siat', 'pendiente_envio');
+        $this->assertDatabaseHas('facturas', ['tipo_facturacion' => 'offline', 'cufd_id' => 1, 'excepcion' => true]);
+        $this->assertStringContainsString('<codigoExcepcion>1</codigoExcepcion>', Factura::firstOrFail()->xml_fiscal);
+        $pendiente = Factura::firstOrFail();
+        $pendiente->update([
+            'excepcion' => false,
+            'xml_fiscal' => str_replace('<codigoExcepcion>1</codigoExcepcion>', '<codigoExcepcion>0</codigoExcepcion>', $pendiente->xml_fiscal),
+        ]);
         DB::table('espacios')->where('id', 1)->update(['estado' => 'ocupado']);
         DB::table('asignaciones_espacios')->insert(['auto_id' => 1, 'espacio_id' => 1, 'fecha_asignacion' => now()->subMinutes(5), 'estado' => true]);
         $segunda = Recepcion::create(['auto_id' => 1, 'espacio_id' => 1, 'usuario_recepcion_id' => 1, 'fecha_hora_ingreso' => now()->subMinutes(5), 'estado' => 'activo']);
         $this->postJson('/parqueo/cobros/'.$segunda->id.'/confirmar', $this->datos())->assertOk()->assertJsonPath('data.estado_siat', 'pendiente_envio');
+        $this->assertStringContainsString('<codigoExcepcion>0</codigoExcepcion>', Factura::where('recepcion_id', $segunda->id)->firstOrFail()->xml_fiscal);
         $this->travel(1)->minutes();
         $siat->shouldReceive('cufd')->once()->andReturn(json_encode(['estado' => 'success', 'resultado' => ['RespuestaCufd' => ['transaccion' => true, 'codigo' => 'NUEVO', 'codigoControl' => 'BB', 'direccion' => 'Calle', 'fechaVigencia' => now()->addDay()->toDateTimeString()]]]));
         if ($rechazoInicial) {
             $siat->shouldReceive('registroEventoSignificativo')->once()->andReturn(['transaccion' => false, 'mensajesList' => ['descripcion' => 'Rechazado']]);
         }
         $siat->shouldReceive('registroEventoSignificativo')->once()->andReturn(['transaccion' => true, 'codigoRecepcionEventoSignificativo' => 123]);
-        $this->transporte->shouldReceive('ejecutar')->once()->with('recepcionPaqueteFactura', Mockery::any(), Mockery::subset(['codigoEvento' => '123', 'cantidadFacturas' => 2, 'cufd' => 'NUEVO']), 'V2')->andReturn($this->respuesta(901));
-        $this->transporte->shouldReceive('ejecutar')->twice()->with('validacionRecepcionPaqueteFactura', Mockery::any(), Mockery::any(), 'V2')->andReturn($this->respuesta(901), $this->respuesta(908));
+        $this->transporte->shouldReceive('ejecutar')->once()->with('recepcionPaqueteFactura', Mockery::any(), Mockery::on(function (array $solicitud): bool {
+            $this->assertSame('123', $solicitud['codigoEvento']);
+            $this->assertSame(2, $solicitud['cantidadFacturas']);
+            $this->assertSame('NUEVO', $solicitud['cufd']);
+            $archivo = gzdecode($solicitud['archivo']);
+            $this->assertSame(2, substr_count($archivo, '<codigoExcepcion>0</codigoExcepcion>'));
+
+            return true;
+        }), 'V2')->andReturn($this->respuesta(901));
+        $observacion = $this->respuesta(904);
+        $mensajes = [['codigo' => 1037, 'descripcion' => 'NIT inválido', 'numeroArchivo' => 0]];
+        if ($rechazoInicial) {
+            $mensajes[] = ['codigo' => 1037, 'descripcion' => 'Otro NIT inválido', 'numeroArchivo' => 1];
+        }
+        $observacion['resultado']['RespuestaServicioFacturacion']['mensajesList'] = $rechazoInicial ? $mensajes : $mensajes[0];
+        $this->transporte->shouldReceive('ejecutar')->times(3)->with('validacionRecepcionPaqueteFactura', Mockery::any(), Mockery::subset(['codigoRecepcion' => 'RECEPCION']), 'V2')->andReturn($this->respuesta(901), $observacion, $rechazoInicial ? $this->respuesta(908) : $observacion);
         $this->assertDatabaseCount('eventos_significativos', 0);
         $this->assertDatabaseCount('cufds', 1);
         if ($rechazoInicial) {
@@ -284,8 +307,41 @@ class EmisionFacturaTest extends TestCase
             $this->postJson(route('evento_significativo.registrar', 1))->assertOk();
         }
         $this->assertDatabaseHas('facturas', ['estado_siat' => 'pendiente_validacion', 'codigo_recepcion_paquete' => 'RECEPCION']);
+        $this->postJson(route('evento_significativo.registrar', [1, 'reenviar' => 1]))->assertConflict();
+        $this->assertFalse((bool) $pendiente->fresh()->excepcion);
+        $this->assertStringContainsString('<codigoExcepcion>0</codigoExcepcion>', $pendiente->fresh()->xml_fiscal);
         $this->postJson(route('evento_significativo.ajaxListado'))->assertOk()->assertJsonPath('listado', fn (string $html): bool => str_contains($html, 'Consultar validación'));
         $this->postJson(route('evento_significativo.registrar', 1))->assertOk();
+        $html = $this->postJson(route('evento_significativo.ajaxListado'))->assertOk()->json('listado');
+        $this->assertStringContainsString('Ver motivos', $html);
+        $this->assertStringContainsString('Archivo 0', $html);
+        $this->assertStringContainsString('NIT inválido', $html);
+        $this->assertSame(count($mensajes), substr_count($html, 'Código 1037'));
+        $this->assertStringContainsString('Consultar y reenviar', $html);
+        $this->assertStringContainsString('reenviar=1', $html);
+        if (! $rechazoInicial) {
+            $pendiente->refresh();
+            $pendiente->update(['xml_fiscal' => str_replace('<codigoExcepcion>0</codigoExcepcion>', '<codigoExcepcion>1</codigoExcepcion>', $pendiente->xml_fiscal)]);
+            $xmlPorCuf = Factura::pluck('xml_fiscal', 'cuf');
+            $nueva = $this->respuesta(901);
+            $nueva['resultado']['RespuestaServicioFacturacion']['codigoRecepcion'] = 'NUEVA';
+            $this->transporte->shouldReceive('ejecutar')->once()->with('recepcionPaqueteFactura', Mockery::any(), Mockery::on(function (array $solicitud) use ($xmlPorCuf): bool {
+                $archivo = gzdecode($solicitud['archivo']);
+                foreach ($xmlPorCuf as $cuf => $xml) {
+                    $this->assertStringContainsString($cuf.'.xml', $archivo);
+                    $this->assertStringContainsString($xml, $archivo);
+                }
+                $this->assertSame(hash('sha256', $solicitud['archivo']), $solicitud['hashArchivo']);
+                $this->assertSame('123', $solicitud['codigoEvento']);
+
+                return true;
+            }), 'V2')->andReturn($nueva);
+            $this->transporte->shouldReceive('ejecutar')->once()->with('validacionRecepcionPaqueteFactura', Mockery::any(), Mockery::subset(['codigoRecepcion' => 'NUEVA']), 'V2')->andReturn($this->respuesta(908));
+        }
+        $this->postJson(route('evento_significativo.registrar', [1, 'reenviar' => 1]))->assertOk();
+        $this->assertSame($rechazoInicial ? 'RECEPCION' : 'NUEVA', $pendiente->fresh()->codigo_recepcion_paquete);
+        $this->assertSame($pendiente->xml_fiscal, $pendiente->fresh()->xml_fiscal);
+        $this->assertFalse((bool) $pendiente->fresh()->excepcion);
         $this->assertSame(2, Factura::where('estado_siat', 'aceptada')->count());
         $this->putJson($url, $config + ['modalidad' => 'ONLINE'])->assertOk();
         $this->assertDatabaseCount('cufds', 2);
@@ -497,6 +553,8 @@ class EmisionFacturaTest extends TestCase
 
     public function test_impresion_v2_usa_xml_original_y_muestra_carta_rollo_y_qr(): void
     {
+        $this->recepcion->update(['fecha_hora_ingreso' => now()->subMinutes(176)]);
+        DB::table('tarifarios')->update(['desde_minutos' => 60, 'hasta_minutos' => 180]);
         $this->transporte->shouldReceive('ejecutar')->once()->andReturn($this->respuesta(908));
         $respuesta = $this->postJson('/parqueo/cobros/1/confirmar', $this->datos())->assertOk();
         $this->assertStringEndsWith('/imprimir/rollo', $respuesta->json('data.impresion_rollo'));
@@ -505,6 +563,9 @@ class EmisionFacturaTest extends TestCase
         DB::table('facturas')->update(['monto_total' => 999]);
         $datos = app(ImpresionFacturaService::class)->datos(Factura::firstOrFail());
         $this->assertSame('V2', $datos['version']);
+        $this->assertEquals(1, $datos['detalles'][0]['cantidad']);
+        $this->assertEquals(100, $datos['detalles'][0]['precioUnitario']);
+        $this->assertEquals(100, $datos['detalles'][0]['subTotal']);
         $this->assertSame(100.0, $datos['total']);
         $this->assertStringContainsString('nit=123456789', $datos['verificacion']);
         $this->assertStringContainsString('numero=1', $datos['verificacion']);
@@ -513,8 +574,8 @@ class EmisionFacturaTest extends TestCase
         foreach (['carta', 'rollo'] as $formato) {
             $this->get('/parqueo/facturas/1/imprimir/'.$formato)->assertOk()
                 ->assertSee('formato-'.$formato, false)->assertSee('Totales V2')->assertDontSee('IVA (13%)')
-                ->assertSee('100.00')->assertDontSee('999.00')->assertSee('data:image/svg+xml;base64,', false)
-                ->assertSee('Flores &amp; Hijos', false)->assertSee('DOCUMENTO DE PRUEBA');
+                ->assertSee('1-3 HORAS')->assertSee('100.00')->assertDontSee('999.00')->assertSee('data:image/svg+xml;base64,', false)
+                ->assertSee('Flores &amp; Hijos', false)->assertDontSee('DOCUMENTO DE PRUEBA')->assertDontSee('SIN VALIDEZ FISCAL');
         }
         $this->get('/parqueo/facturas/1/imprimir/pdf')->assertNotFound();
     }

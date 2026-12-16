@@ -2,6 +2,9 @@
 
 @section('css')
     <style>
+        .observaciones-siat summary { cursor: pointer; color: #985000; font-weight: bold; white-space: nowrap; }
+        .observaciones-siat[open] { width: min(320px, 65vw); white-space: normal; overflow-wrap: anywhere; text-align: left; }
+        .observaciones-siat p { margin: 6px 0; padding: 8px; background: #fff7e6; color: #80520a; border-radius: 6px; }
         #modal .modal-dialog:has(#form-evento) { max-width: 800px; margin-inline: auto; width: calc(100% - 32px); }
         #form-evento .form-row > div { min-width: 0; }
         #form-evento select { text-overflow: ellipsis; }

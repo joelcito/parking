@@ -24,16 +24,41 @@
                         <td>{{ $evento->fecha_ini_evento }}</td>
                         <td>{{ $evento->fecha_fin_evento }}</td>
                         <td>{{ $evento->fecha_vigencia }}</td>
-                        <td>{{ ucfirst(str_replace('_', ' ', $evento->estado)) }}</td>
+                        <td>
+                            {{ ucfirst(str_replace('_', ' ', $evento->estado)) }}
+                            @if ($evento->estado === 'observado')
+                                <details class="observaciones-siat">
+                                    <summary>Ver motivos</summary>
+                                    @forelse ($paquetes[$evento->cufd_evento_id][$evento->codigo_recepcion] ?? [] as $facturas)
+                                        <strong>Facturas del paquete: {{ $facturas->pluck('numero_fiscal')->join(', ') }}</strong>
+                                        @php
+                                            $mensajes = data_get($facturas->first()->respuesta_siat, 'resultado.RespuestaServicioFacturacion.mensajesList') ?? [];
+                                        @endphp
+                                        @forelse (array_is_list($mensajes) ? $mensajes : [$mensajes] as $mensaje)
+                                            <p>
+                                                @isset($mensaje['numeroArchivo'])Archivo {{ $mensaje['numeroArchivo'] }} ·@endisset
+                                                @isset($mensaje['codigo'])Código {{ $mensaje['codigo'] }} ·@endisset
+                                                {{ $mensaje['descripcion'] ?? 'Sin descripción del SIAT' }}
+                                            </p>
+                                        @empty
+                                            <p>El SIAT no devolvió motivos detallados.</p>
+                                        @endforelse
+                                    @empty
+                                        <p>No hay detalles guardados. Pulsa Consultar validación.</p>
+                                    @endforelse
+                                </details>
+                            @endif
+                        </td>
                         <td>{{ $evento->codigo_recepcion ?? '—' }}</td>
                         <td>
                             @if (in_array($evento->estado, ['pendiente_registro', 'pendiente_envio', 'pendiente_validacion', 'observado'], true))
                                 <button type="button" class="button primary" data-metodo="POST"
-                                    data-accion="{{ route('evento_significativo.registrar', $evento->id) }}"
-                                    data-confirmar="¿Continuar con el procesamiento del evento y consultar sus paquetes?">
+                                    data-accion="{{ route('evento_significativo.registrar', ['id' => $evento->id, 'reenviar' => $evento->estado === 'observado' ? 1 : null]) }}"
+                                    data-confirmar="{{ $evento->estado === 'observado' ? '¿Consultar al SIAT y reenviar los paquetes que sigan observados con los XML actuales de la base de datos, sin modificarlos?' : '¿Continuar con el procesamiento del evento y consultar sus paquetes?' }}">
                                     {{ match ($evento->estado) {
                                         'pendiente_registro' => 'Reintentar registro',
                                         'pendiente_envio' => 'Continuar envío',
+                                        'observado' => 'Consultar y reenviar',
                                         default => 'Consultar validación',
                                     } }}
                                 </button>

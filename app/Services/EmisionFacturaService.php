@@ -187,6 +187,9 @@ class EmisionFacturaService
             throw new RuntimeException('El servicio de parqueo no tiene una homologación SIAT sincronizada para este punto de venta.');
         }
         $offline = $datos['tipo_facturacion'] === 'offline';
+        if ($offline) {
+            $datos['excepcion'] = $this->xml->requiereExcepcionOffline((int) $datos['tipo_documento']);
+        }
         $fecha = $offline && empty($datos['automatico'])
             ? Carbon::createFromFormat('Y-m-d H:i', $datos['fecha_emision_offLine'].' '.$datos['hora_emision_offLine'], 'America/La_Paz')->startOfMinute()
             : now('America/La_Paz');
@@ -271,7 +274,16 @@ class EmisionFacturaService
         }
         $cabecera['codigoDocumentoSector'] = 1;
         $detalles = [];
-        foreach ([['PARQUEO', 'Servicio de estacionamiento - placa '.$recepcion->auto->placa, $calculo['subtotal']], ['TICKET', 'Recargo por ticket extraviado', $calculo['multa']]] as [$codigoProducto, $descripcion, $importe]) {
+        $cobro = $calculo['cobro'] ?? [];
+        $desde = (int) ($cobro['desde_minutos'] ?? 0);
+        $hasta = (int) ($cobro['hasta_minutos'] ?? 0);
+        $descripcionParqueo = 'Servicio de estacionamiento - placa '.$recepcion->auto->placa;
+        if (($cobro['dias_completos'] ?? 0) === 0 && $hasta > $desde) {
+            $descripcionParqueo = $desde % 60 === 0 && $hasta % 60 === 0
+                ? sprintf('%d-%d HORAS', intdiv($desde, 60), intdiv($hasta, 60))
+                : sprintf('%d:%02d-%d:%02d HORAS', intdiv($desde, 60), $desde % 60, intdiv($hasta, 60), $hasta % 60);
+        }
+        foreach ([['PARQUEO', $descripcionParqueo, $calculo['subtotal']], ['TICKET', 'Recargo por ticket extraviado', $calculo['multa']]] as [$codigoProducto, $descripcion, $importe]) {
             if ($importe <= 0 && $codigoProducto === 'TICKET') {
                 continue;
             }

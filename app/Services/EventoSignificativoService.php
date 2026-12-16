@@ -28,21 +28,22 @@ class EventoSignificativoService
         return $cufd;
     }
 
-    public function procesar(int $id): string
+    public function procesar(int $id, bool $reenviar = false): string
     {
         $consulta = DB::table('eventos_significativos')->where('id', $id)->whereNull('deleted_at');
         $evento = $consulta->first();
         abort_unless($evento && in_array($evento->estado, ['borrador', 'pendiente_registro', 'pendiente_envio', 'pendiente_validacion', 'observado'], true), 409, 'El evento ya se procesó o está en curso.');
+        abort_if($reenviar && ($evento->estado !== 'observado' || ! $evento->codigo_recepcion), 409, 'Actualiza el listado antes de reenviar.');
         $cufd = Cufd::where('version', config('control.VERSION'))->where('codigo_ambiente', config('control.AMBIENTE'))->findOrFail($evento->cufd_evento_id);
         if (! $evento->codigo_recepcion) {
             $this->registrar($evento, $cufd);
             $evento = $consulta->first();
         }
-        $estado = $this->paquetes->procesarEvento($evento);
+        $estado = $this->paquetes->procesarEvento($evento, $reenviar);
         $consulta->update(['estado' => $estado, 'updated_at' => now()]);
         $mensaje = match ($estado) {
             'pendiente_validacion' => 'Paquete pendiente de validación. Consulta desde Eventos significativos.',
-            'observado' => 'El SIAT observó el paquete. Revisa las facturas.',
+            'observado' => 'El SIAT observó el paquete. Pulsa «Ver motivos» en la columna Estado.',
             default => 'Se procesaron las facturas pendientes del evento.',
         };
 

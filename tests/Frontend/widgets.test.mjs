@@ -108,7 +108,7 @@ test('charge Select2 stays directly below its field when the modal is scrolled',
     } finally { dom.window.close(); }
 });
 
-async function chargeBrowser() {
+async function chargeBrowser(offlineConfigurado = false, importes = {}) {
     const context = await browser({ demo: false });
     const { dom, $ } = context;
     const confirmation = $.Deferred();
@@ -122,9 +122,10 @@ async function chargeBrowser() {
         if (options.url.endsWith('/confirmar')) return confirmation.promise();
         if (options.url.endsWith('/calcular')) return $.Deferred().resolve({ success: true, data: {
             minutos_estancia: 60, subtotal: 100, descuento: 0, multa: 0, monto_total: 100, iva: 0,
-            facturacion: { cuis: 'CUIS', tipoDocumento: [{ tipo_clasificador: 1, descripcion: 'CI' }], tipoMetodoPago: [{ tipo_clasificador: 1, descripcion: 'EFECTIVO' }], tipoMonedas: [{ tipo_clasificador: 1, descripcion: 'BOLIVIANO' }], cufdsOffline: [] }
+            ...importes,
+            facturacion: { offlineConfigurado, cuis: 'CUIS', tipoDocumento: [{ tipo_clasificador: 1, descripcion: 'CI' }], tipoMetodoPago: [{ tipo_clasificador: 1, descripcion: 'EFECTIVO' }], tipoMonedas: [{ tipo_clasificador: 1, descripcion: 'BOLIVIANO' }], cufdsOffline: [] }
         } }).promise();
-        return $.Deferred().resolve({ recepciones: [{ id: 1, categoria_parqueo: 'cliente', placa: 'ABC123', numero_ticket: 1 }], paginacion: { ultima_pagina: 1 } }).promise();
+        return $.Deferred().resolve({ recepciones: [{ id: 1, estado: 'activo', categoria_parqueo: 'cliente', placa: 'ABC123', numero_ticket: 1 }], paginacion: { ultima_pagina: 1 } }).promise();
     };
     dom.window.eval(readFileSync('public/assets/parqueo/js/cobros.js', 'utf8'));
     await new Promise(resolve => setTimeout(resolve, 30));
@@ -134,6 +135,48 @@ async function chargeBrowser() {
     $('#client').val('Flores');
     return { ...context, confirmation, printWindow, opens };
 }
+
+test('V3 warns before issuing and leaves the configured price unchanged', async () => {
+    const { dom, $, opens } = await chargeBrowser(false, { subtotal: 7, monto_total: 7, precio_neto: 6.19, iva: 0.80, aviso_emision: 'Revisa el importe' });
+    try {
+        assert.equal($('#charge-emission-warning').text(), 'Revisa el importe');
+        assert.equal($('#charge-emission-warning').prop('hidden'), false);
+        assert.match($('#charge-total').text(), /7[,.]00/);
+        $('#charge-form').trigger('submit');
+        assert.equal(opens.length, 0);
+        $('#charge-emission-warning').attr('data-piloto', '1');
+        dom.window.confirm = () => false;
+        $('#charge-form').trigger('submit');
+        assert.equal(opens.length, 0);
+        dom.window.confirm = () => true;
+        $('#charge-form').trigger('submit');
+        assert.equal(opens.length, 1);
+    } finally { dom.window.close(); }
+});
+
+test('V3 shows the net price and included VAT without increasing the parking charge', async () => {
+    for (const offline of [false, true]) {
+        const { dom, $ } = await chargeBrowser(offline, { subtotal: 8, monto_total: 8, precio_neto: 7.08, iva: 0.92 });
+        try {
+            assert.match($('#charge-net').text(), /7[,.]08/);
+            assert.match($('#charge-iva').text(), /0[,.]92/);
+            assert.equal($('#charge-rounding-line').length, 0);
+            assert.match($('#charge-total').text(), /8[,.]00/);
+        } finally { dom.window.close(); }
+    }
+});
+
+test('configured offline mode keeps the charge ready without manual CUFD or date entry', async () => {
+    const { dom, $, opens } = await chargeBrowser(true);
+    try {
+        assert.equal($('#charge-emission').val(), 'offline');
+        assert.equal($('#charge-emission').prop('disabled'), true);
+        assert.equal($('#charge-offline-section').prop('disabled'), true);
+        assert.match($('#datos-coneccion').text(), /Fuera de línea/);
+        $('#charge-form').trigger('submit');
+        assert.equal(opens.length, 1);
+    } finally { dom.window.close(); }
+});
 
 test('successful charge opens a separate window before AJAX and loads the roll invoice on confirmation', async () => {
     const { dom, $, confirmation, printWindow, opens } = await chargeBrowser();

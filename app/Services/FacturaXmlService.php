@@ -8,6 +8,20 @@ use InvalidArgumentException;
 
 class FacturaXmlService
 {
+    public function requiereExcepcionOffline(int $tipoDocumento): bool
+    {
+        return $tipoDocumento === 5;
+    }
+
+    public function validarCuf(string $xml, string $cuf): void
+    {
+        $documento = new DOMDocument;
+        if (! $documento->loadXML($xml, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING) || $documento->doctype
+            || $documento->getElementsByTagName('cabecera')->item(0)?->getElementsByTagName('cuf')->item(0)?->textContent !== $cuf) {
+            throw new \RuntimeException('XML inválido o CUF distinto al registrado para '.$cuf.'. Revisa la factura antes de enviar.');
+        }
+    }
+
     /** @param array<string, scalar|null> $cabecera
      * @param  list<array<string, scalar|null>>  $detalles
      */

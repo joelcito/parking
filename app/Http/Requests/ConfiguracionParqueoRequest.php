@@ -54,7 +54,7 @@ class ConfiguracionParqueoRequest extends FormRequest
             ],
             'modalidad' => [
                 'required',
-                'string',
+                'in:ONLINE,OFFLINE',
             ],
             'direccion' => [
                 'nullable',

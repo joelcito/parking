@@ -1,31 +1,6 @@
 <?php
 
 return [
-    
-'navigation' => [
-    'OPERACIONES' => [
-        'recepcion' => 'Recepción',
-        'cobros' => 'Cobros y salidas',
-        'cajas' => 'Cajas',
-        'historial' => 'Historial de parqueo',
-        'facturas' => 'Facturación',
-    ],
-    'ESTACIONAMIENTO' => [
-        'pisos' => 'Pisos y lugares',
-       // 'barreras' => 'Control de barreras',
-        'tarifario' => 'Tarifario',
-    ],
-    'ADMINISTRACIÓN' => [
-        // 'personas' => 'Personas',
-        // 'autos' => 'Vehículos',
-        //'asignaciones' => 'Asignaciones permanentes',
-        'usuarios' => 'Usuarios',
-        'roles' => 'Roles y permisos',
-        'reportes' => 'Reportes',
-        'configuracion' => 'Configuración',
-        'configuracion-cobro' => 'Configuración de cobro',
-    ],
-],
 
     'navigation' => [
         'OPERACIONES' => [
@@ -37,20 +12,23 @@ return [
         ],
         'ESTACIONAMIENTO' => [
             'pisos' => 'Pisos y lugares',
-           // 'barreras' => 'Control de barreras',
+            // 'barreras' => 'Control de barreras',
             'tarifario' => 'Tarifario',
         ],
         'ADMINISTRACIÓN' => [
-           // 'personas' => 'Personas',
-          //  'autos' => 'Vehículos',
-          //  'asignaciones' => 'Asignaciones permanentes',
+            // 'personas' => 'Personas',
+            //  'autos' => 'Vehículos',
+            //  'asignaciones' => 'Asignaciones permanentes',
             'usuarios' => 'Usuarios',
             'roles' => 'Roles y permisos',
             'reportes' => 'Reportes',
             'configuracion' => 'Configuración',
             'configuracion-cobro' => 'Configuración de cobro',
             'sucursal' => 'Sucursales',
+        ],
+        'SIAT' => [
             'sincronizacion' => 'Sincronización SIAT',
+            'evento_significativo' => 'Eventos significativos',
         ],
     ],
 
@@ -65,7 +43,7 @@ return [
         'tarifario' => 'gestionar_tarifas',
         'personas' => 'gestionar_personas',
         'autos' => 'gestionar_autos',
-        //'asignaciones' => 'gestionar_asignaciones',
+        // 'asignaciones' => 'gestionar_asignaciones',
         'usuarios' => 'gestionar_usuarios',
         'roles' => 'gestionar_roles',
         'reportes' => 'consultar_reportes',
@@ -73,6 +51,7 @@ return [
         'configuracion-cobro' => 'gestionar_configuracion',
         'sucursal' => 'gestionar_configuracion',
         'sincronizacion' => 'gestionar_configuracion',
+        'evento_significativo' => 'gestionar_configuracion',
     ],
 
     'icons' => [
@@ -93,6 +72,7 @@ return [
         'configuracion' => 'settings',
         'configuracion-cobro' => 'settings',
         'sincronizacion' => 'settings',
+        'evento_significativo' => 'calendar-times',
     ],
 
 ];

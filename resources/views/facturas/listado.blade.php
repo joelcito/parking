@@ -58,7 +58,7 @@
     <section class="card">
         <div class="card-header">
             <div class="card-title">Facturas emitidas</div>
-            
+
         </div>
 
         <div class="table-wrap">
@@ -77,6 +77,7 @@
                         <th>MÉTODO DE PAGO</th>
                         <th>TOTAL</th>
                         <th>ESTADO FISCAL</th>
+                        <th>TIPO</th>
                         <th>ACCIÓN</th>
                     </tr>
                 </thead>
@@ -110,11 +111,30 @@
                             </td>
 
                             <td>
-                                <span class="badge {{ $factura->estadoFiscal() === 'Vigente' ? 'success' : ($factura->estadoFiscal() === 'Anulada' ? 'red' : 'warning') }}">
+                                @if ($factura->estadoFiscal() === 'Vigente')
+                                    <span class="badge success">
+                                        {{ $factura->estadoFiscal() }}
+                                    </span>
+                                @elseif($factura->estadoFiscal() === 'Anulada')
+                                    <span class="badge red">
+                                        {{ $factura->estadoFiscal() }}
+                                    </span>
+                                @else
+                                    <span class="badge badge-info">
+                                        {{ $factura->estadoFiscal() }}
+                                    </span>
+                                @endif
+                                {{-- <span class="badge {{ $factura->estadoFiscal() === 'Vigente' ? 'success' : ($factura->estadoFiscal() === 'Anulada' ? 'red' : 'warning') }}">
                                     {{ $factura->estadoFiscal() }}
-                                </span>
+                                </span> --}}
                             </td>
-
+                            <td>
+                                @if ($factura->tipo_facturacion == 'online')
+                                    <span class="badge badge-success">EN LINEA</span>
+                                @else
+                                    <span class="badge badge-warning">FUERA LINEA</span>
+                                @endif
+                            </td>
                             <td>
                                 <div class="invoice-actions">
                                     <a class="button invoice-action" href="{{ route('facturas.imprimir', [$factura->id, 'carta']) }}" target="_blank" rel="noopener" title="Imprimir en formato carta" aria-label="Imprimir en formato carta"><i class="fas fa-file-alt" aria-hidden="true"></i></a>
@@ -132,7 +152,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="8" class="text-center">
+                            <td colspan="9" class="text-center">
                                 No hay facturas registradas.
                             </td>
                         </tr>

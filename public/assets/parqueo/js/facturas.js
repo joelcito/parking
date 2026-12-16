@@ -45,6 +45,12 @@
                             </span>
                         </td>
                         <td>
+                            ${factura.tipo_facturacion === 'online'
+                                ? '<span class="badge badge-success">EN LINEA</span>'
+                                : '<span class="badge badge-warning">FUERA LINEA</span>'
+                            }
+                        </td>
+                        <td>
                             <div class="invoice-actions">
                                 <a class="button invoice-action" href="${escaparHtml(factura.impresion_carta)}" target="_blank" rel="noopener" title="Imprimir en formato carta" aria-label="Imprimir en formato carta"><i class="fas fa-file-alt" aria-hidden="true"></i></a>
                                 <a class="button invoice-action" href="${escaparHtml(factura.impresion_rollo)}" target="_blank" rel="noopener" title="Imprimir en formato rollo" aria-label="Imprimir en formato rollo"><i class="fas fa-receipt" aria-hidden="true"></i></a>
@@ -60,7 +66,11 @@
             $tbody.html(html);
         }
 
-        function cargarFacturas() {
+       
+function cargarFacturas() {
+    const $tabla = $('#invoices-table');
+    const tabla = $tabla[0];
+
     request({
         url: urls.listado,
         method: 'GET',
@@ -68,8 +78,22 @@
             all: 1
         }
     })
+
         .done(function (response) {
-            mostrarFacturas(response.facturas);
+            // Destruir DataTables antes de reemplazar las filas.
+            console.log('Resumen de facturas:', response.resumen);
+    console.log('Cantidad recibida:', response.facturas?.length);
+    console.log('Facturas recibidas:', response.facturas); 
+    if ($.fn.dataTable.isDataTable(tabla)) {
+                $tabla.DataTable().destroy();
+            }
+
+            
+
+   
+
+    // continúa el código...
+            mostrarFacturas(response.facturas || []);
 
             if (response.resumen) {
                 $('#invoice-summary-count').text(response.resumen.cantidad);
@@ -82,22 +106,8 @@
                 );
             }
 
-            // Actualizar DataTables después de cargar las facturas.
-            const tabla = $('#invoices-table');
-
-            if ($.fn.DataTable.isDataTable(tabla)) {
-                tabla.DataTable().destroy();
-            }
-
-            tabla.DataTable({
-                pageLength: 5,
-                lengthMenu: [5, 10, 25, 50, 100],
-                ordering: true,
-                searching: true,
-                language: {
-                    url: '//cdn.datatables.net/plug-ins/1.13.8/i18n/es-ES.json'
-                }
-            });
+            // Utilizar el inicializador global de app.js.
+            window.Parqueo.initWidgets($tabla.closest('.table-wrap'));
         })
         .fail(function (xhr) {
             notify(
@@ -107,6 +117,7 @@
             );
         });
 }
+ 
         
         $(document).on('click', '[data-anular-factura], [data-revertir-factura]', async function () {
             const $boton = $(this);

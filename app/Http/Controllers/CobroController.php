@@ -3,27 +3,38 @@
 namespace App\Http\Controllers;
 
 use App\Models\AsignacionEspacio;
+use App\Models\ConfiguracionCobro;
 use App\Models\ConfiguracionParqueo;
 use App\Models\Cufd;
 use App\Models\Cuis;
+use App\Models\Factura;
 use App\Models\Recepcion;
 use App\Models\SiatTipoDocumentoIdentidad;
 use App\Models\SiatTipoMetodoPago;
 use App\Models\SiatTipoMoneda;
 use App\Models\UrlApiServicioSiat;
 use App\Services\EmisionFacturaService;
+use App\Services\EventoSignificativoService;
 use App\Services\FacturaService;
 use App\Services\RecepcionService;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
-use App\Models\Factura;
-use App\Models\ConfiguracionCobro;
 
 class CobroController extends Controller
 {
+    private function aplicarModalidad(Request $request): void
+    {
+        if (! ConfiguracionParqueo::findOrFail(config('control.CONFIGURACION_PARQUEO'))->modalidad) {
+            $request->merge(['tipo_facturacion' => 'offline', 'uso_cafc' => 'No', 'numero_factura_cafc' => null,
+                'fecha_emision_offLine' => now()->format('Y-m-d'), 'hora_emision_offLine' => now()->format('H:i'),
+                'cufd_offLine' => app(EventoSignificativoService::class)->cufdActual()->id]);
+        }
+    }
+
     public function verificarNit(Request $request, SiatController $siat): JsonResponse
     {
         $datos = $request->validate([
@@ -34,6 +45,7 @@ class CobroController extends Controller
         $cuis = $usuario->puntoVenta?->cuisVigente();
         $configuracion = ConfiguracionParqueo::findOrFail(config('control.CONFIGURACION_PARQUEO'));
 
+        abort_unless($configuracion->modalidad, 422, 'La verificación del NIT requiere conexión en línea.');
         if (! $cuis || ! $usuario->sucursal) {
             return response()->json(['message' => 'Debe contar con una sucursal y un CUIS vigente.'], 422);
         }
@@ -74,495 +86,503 @@ class CobroController extends Controller
     }
 
     public function facturasPendientes(): JsonResponse
-        {
-            try {
-                $facturas = Factura::query()
-                    ->with([
-                        'recepcion.auto',
-                    ])
-                    ->where('estado', 'pagada')
-                    ->where('estado_facturacion', 'pendiente')
-                    ->whereHas('recepcion.auto', function ($query) {
-                        $query->where('categoria_parqueo', 'cliente');
-                    })
-                    ->orderBy('fecha_pago')
-                    ->get();
+    {
+        try {
+            $facturas = Factura::query()
+                ->with([
+                    'recepcion.auto',
+                ])
+                ->where('estado', 'pagada')
+                ->where('estado_facturacion', 'pendiente')
+                ->whereHas('recepcion.auto', function ($query) {
+                    $query->where('categoria_parqueo', 'cliente');
+                })
+                ->orderBy('fecha_pago')
+                ->get();
 
-                return response()->json([
-                    'success' => true,
-                    'message' => 'Cobros pendientes de facturación obtenidos correctamente.',
-                    'data' => $facturas->map(function (Factura $factura) {
-                        return [
-                            'factura_id' => $factura->id,
-                            'recepcion_id' => $factura->recepcion_id,
-                            'placa' => $factura->recepcion?->auto?->placa,
-                            'fecha_pago' => $factura->fecha_pago,
-                            'monto_total' => $factura->monto_total,
-                            'metodo_pago' => $factura->metodo_pago,
-                            'ticket_perdido' => $factura->ticket_perdido,
-                            'estado' => $factura->estado,
-                            'estado_facturacion' => $factura->estado_facturacion,
-                        ];
-                    }),
-                ]);
-            } catch (\Throwable $e) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Cobros pendientes de facturación obtenidos correctamente.',
+                'data' => $facturas->map(function (Factura $factura) {
+                    return [
+                        'factura_id' => $factura->id,
+                        'recepcion_id' => $factura->recepcion_id,
+                        'placa' => $factura->recepcion?->auto?->placa,
+                        'fecha_pago' => $factura->fecha_pago,
+                        'monto_total' => $factura->monto_total,
+                        'metodo_pago' => $factura->metodo_pago,
+                        'ticket_perdido' => $factura->ticket_perdido,
+                        'estado' => $factura->estado,
+                        'estado_facturacion' => $factura->estado_facturacion,
+                    ];
+                }),
+            ]);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    public function prepararEmisionFactura(
+        Factura $factura
+    ): JsonResponse {
+        try {
+            $factura->load('recepcion.auto');
+
+            if (
+                $factura->estado !== 'pagada' ||
+                $factura->estado_facturacion !== 'pendiente'
+            ) {
                 return response()->json([
                     'success' => false,
-                    'message' => $e->getMessage(),
-                ], 500);
+                    'message' => 'La factura no está pendiente de emisión.',
+                ], 422);
             }
-        }
 
+            $recepcion = $factura->recepcion;
 
-public function prepararEmisionFactura(
-    Factura $factura
-): JsonResponse {
-    try {
-        $factura->load('recepcion.auto');
+            if (
+                ! $recepcion ||
+                ! $recepcion->auto ||
+                $recepcion->auto->categoria_parqueo !== 'cliente' ||
+                $recepcion->estado !== 'finalizado'
+            ) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'La recepción no corresponde a un cobro finalizado de cliente.',
+                ], 422);
+            }
 
-        if (
-            $factura->estado !== 'pagada' ||
-            $factura->estado_facturacion !== 'pendiente'
-        ) {
-            return response()->json([
-                'success' => false,
-                'message' => 'La factura no está pendiente de emisión.',
-            ], 422);
-        }
+            $resultado = $factura->datos_calculo;
 
-        $recepcion = $factura->recepcion;
+            if (is_string($resultado)) {
+                $resultado = json_decode($resultado, true);
+            }
 
-        if (
-            ! $recepcion ||
-            ! $recepcion->auto ||
-            $recepcion->auto->categoria_parqueo !== 'cliente' ||
-            $recepcion->estado !== 'finalizado'
-        ) {
-            return response()->json([
-                'success' => false,
-                'message' => 'La recepción no corresponde a un cobro finalizado de cliente.',
-            ], 422);
-        }
+            if (! is_array($resultado) || ! isset($resultado['cobro'])) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'No se encontraron los datos originales del cobro.',
+                ], 422);
+            }
 
-        $resultado = $factura->datos_calculo;
+            $usuario = Auth::user();
+            $puntoVenta = $usuario->puntoVenta;
+            $sucursal = $usuario->sucursal;
 
-        if (is_string($resultado)) {
-            $resultado = json_decode($resultado, true);
-        }
+            if (! $puntoVenta || ! $sucursal) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'El usuario no tiene punto de venta o sucursal configurados.',
+                ], 422);
+            }
 
-        if (! is_array($resultado) || ! isset($resultado['cobro'])) {
-            return response()->json([
-                'success' => false,
-                'message' => 'No se encontraron los datos originales del cobro.',
-            ], 422);
-        }
+            $cuis = $puntoVenta->cuisVigente();
 
-        $usuario = Auth::user();
-        $puntoVenta = $usuario->puntoVenta;
-        $sucursal = $usuario->sucursal;
+            if (! $cuis) {
+                $cufdAnterior = Cufd::where('sucursal_id', $sucursal->id)
+                    ->where('punto_venta_id', $puntoVenta->id)
+                    ->where('codigo_ambiente', config('control.AMBIENTE'))
+                    ->where('version', config('control.VERSION'))
+                    ->latest('id')
+                    ->first();
 
-        if (! $puntoVenta || ! $sucursal) {
-            return response()->json([
-                'success' => false,
-                'message' => 'El usuario no tiene punto de venta o sucursal configurados.',
-            ], 422);
-        }
+                $cuis = $cufdAnterior
+                    ? Cuis::find($cufdAnterior->cuis_id)
+                    : null;
+            }
 
-        $cuis = $puntoVenta->cuisVigente();
+            if (! $cuis) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'No se encontró un CUIS vigente.',
+                ], 422);
+            }
 
-        if (! $cuis) {
-            $cufdAnterior = Cufd::where('sucursal_id', $sucursal->id)
-                ->where('punto_venta_id', $puntoVenta->id)
-                ->where('codigo_ambiente', config('control.AMBIENTE'))
-                ->where('version', config('control.VERSION'))
-                ->latest('id')
-                ->first();
+            $urlApiServicioSiat = app(UrlApiServicioSiat::class);
 
-            $cuis = $cufdAnterior
-                ? Cuis::find($cufdAnterior->cuis_id)
-                : null;
-        }
-
-        if (! $cuis) {
-            return response()->json([
-                'success' => false,
-                'message' => 'No se encontró un CUIS vigente.',
-            ], 422);
-        }
-
-        $urlApiServicioSiat = app(UrlApiServicioSiat::class);
-
-        $urlSincronizacion = $urlApiServicioSiat->getUrlCodigos(
-            config('control.AMBIENTE'),
-            config('control.MODALIDAD'),
-            config('control.VERSION')
-        );
-
-        $configuracion = ConfiguracionParqueo::find(
-            config('control.CONFIGURACION_PARQUEO')
-        );
-
-        $url = $urlSincronizacion?->url_servicio;
-        $header = $configuracion?->api_token;
-
-        if (! $url || ! $header) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Complete la URL y el token de SIAT antes de emitir.',
-            ], 422);
-        }
-
-        $siat = app(SiatController::class);
-
-        $verificacionSiat = json_decode(
-            $siat->verificarComunicacion($url, $header)
-        );
-
-        $cufd = $siat->verificarConeccion(
-            $sucursal->id,
-            $cuis->id,
-            $puntoVenta->id,
-            config('control.AMBIENTE')
-        );
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Datos de la factura recuperados correctamente.',
-            'data' => [
-                'factura_id' => $factura->id,
-                'recepcion_id' => $recepcion->id,
-                'placa' => $recepcion->auto->placa,
-                'ticket' => $recepcion->numero_ticket,
-                'fecha_ticket' => $recepcion->fecha_ticket,
-                'fecha_entrada' => $recepcion->fecha_hora_ingreso,
-                'fecha_salida' => $recepcion->fecha_hora_salida,
-                'fecha_pago' => $factura->fecha_pago,
-                'metodo_pago' => $factura->metodo_pago,
-                'ticket_perdido' => $factura->ticket_perdido,
-
-                // Importes originales, no recalculados.
-                'subtotal' => $resultado['subtotal'],
-                'descuento' => $resultado['descuento'],
-                'multa' => $resultado['multa'],
-                'iva' => $resultado['iva'],
-                'monto_total' => $factura->monto_total,
-                'minutos_estancia' => $resultado['minutos_estancia'] ?? null,
-                'cobro' => $resultado['cobro'],
-
-                'facturacion' => [
-                    'verificacionSiat' => $verificacionSiat,
-                    'cuis' => $cuis->codigo,
-                    'cufd' => $cufd,
-                    'tipoDocumento' => SiatTipoDocumentoIdentidad::all(),
-                    'tipoMetodoPago' => SiatTipoMetodoPago::all(),
-                    'tipoMonedas' => SiatTipoMoneda::all(),
-                    'cufdsOffline' => Cufd::where('sucursal_id', $sucursal->id)
-                        ->where('punto_venta_id', $puntoVenta->id)
-                        ->where('codigo_ambiente', config('control.AMBIENTE'))
-                        ->where('version', config('control.VERSION'))
-                        ->latest('id')
-                        ->limit(60)
-                        ->get([
-                            'id',
-                            'codigo_control',
-                            'fecha_vigencia',
-                        ]),
-                ],
-            ],
-        ]);
-    } catch (\Throwable $e) {
-        return response()->json([
-            'success' => false,
-            'message' => $e->getMessage(),
-        ], 422);
-    }
-}
-
-public function emitirFacturaPendiente(
-    Request $request,
-    Factura $factura,
-    FacturaService $facturaService,
-    EmisionFacturaService $emisionService
-): JsonResponse {
-    try {
-        // Recuperar el cobro original y su recepción.
-        $factura->load('recepcion.auto');
-
-        if (
-            $factura->estado !== 'pagada' ||
-            $factura->estado_facturacion !== 'pendiente'
-        ) {
-            return response()->json([
-                'success' => false,
-                'message' => 'El cobro no está pendiente de facturación.',
-            ], 422);
-        }
-
-        $recepcion = $factura->recepcion;
-
-        if (
-            ! $recepcion ||
-            ! $recepcion->auto ||
-            $recepcion->auto->categoria_parqueo !== 'cliente'
-        ) {
-            return response()->json([
-                'success' => false,
-                'message' => 'No se encontró una recepción válida para este cobro.',
-            ], 422);
-        }
-
-        if ($recepcion->estado !== 'finalizado') {
-            return response()->json([
-                'success' => false,
-                'message' => 'La recepción no se encuentra finalizada.',
-            ], 422);
-        }
-
-        // Recuperar exclusivamente el cálculo original del pago.
-        $resultado = $factura->datos_calculo;
-
-        if (
-            ! is_array($resultado) ||
-            ! isset($resultado['cobro']) ||
-            ! is_array($resultado['cobro'])
-        ) {
-            throw new \RuntimeException(
-                'No se encontró el cálculo original del cobro.'
+            $urlSincronizacion = $urlApiServicioSiat->getUrlCodigos(
+                config('control.AMBIENTE'),
+                config('control.MODALIDAD'),
+                config('control.VERSION')
             );
+
+            $configuracion = ConfiguracionParqueo::find(
+                config('control.CONFIGURACION_PARQUEO')
+            );
+
+            $url = $urlSincronizacion?->url_servicio;
+            $header = $configuracion?->api_token;
+
+            $offline = ! $configuracion?->modalidad;
+            if (! $offline && (! $url || ! $header)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Complete la URL y el token de SIAT antes de emitir.',
+                ], 422);
+            }
+
+            $siat = app(SiatController::class);
+
+            $verificacionSiat = $offline ? null : json_decode(
+                $siat->verificarComunicacion($url, $header)
+            );
+
+            $cufd = $offline ? ['estado' => false, 'cufd' => null] : $siat->verificarConeccion(
+                $sucursal->id,
+                $cuis->id,
+                $puntoVenta->id,
+                config('control.AMBIENTE')
+            );
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Datos de la factura recuperados correctamente.',
+                'data' => [
+                    'factura_id' => $factura->id,
+                    'recepcion_id' => $recepcion->id,
+                    'placa' => $recepcion->auto->placa,
+                    'ticket' => $recepcion->numero_ticket,
+                    'fecha_ticket' => $recepcion->fecha_ticket,
+                    'fecha_entrada' => $recepcion->fecha_hora_ingreso,
+                    'fecha_salida' => $recepcion->fecha_hora_salida,
+                    'fecha_pago' => $factura->fecha_pago,
+                    'metodo_pago' => $factura->metodo_pago,
+                    'ticket_perdido' => $factura->ticket_perdido,
+
+                    // Importes originales, no recalculados.
+                    'subtotal' => $resultado['subtotal'],
+                    'descuento' => $resultado['descuento'],
+                    'multa' => $resultado['multa'],
+                    'iva' => $resultado['iva'],
+                    'precio_neto' => $resultado['precio_neto'] ?? null,
+                    'aviso_emision' => $resultado['aviso_emision'] ?? null,
+                    'monto_total' => $factura->monto_total,
+                    'minutos_estancia' => $resultado['minutos_estancia'] ?? null,
+                    'cobro' => $resultado['cobro'],
+
+                    'facturacion' => [
+                        'offlineConfigurado' => ! $configuracion->modalidad,
+                        'verificacionSiat' => $verificacionSiat,
+                        'cuis' => $cuis->codigo,
+                        'cufd' => $cufd,
+                        'tipoDocumento' => SiatTipoDocumentoIdentidad::all(),
+                        'tipoMetodoPago' => SiatTipoMetodoPago::all(),
+                        'tipoMonedas' => SiatTipoMoneda::all(),
+                        'cufdsOffline' => Cufd::where('sucursal_id', $sucursal->id)
+                            ->where('punto_venta_id', $puntoVenta->id)
+                            ->where('codigo_ambiente', config('control.AMBIENTE'))
+                            ->where('version', config('control.VERSION'))
+                            ->latest('id')
+                            ->limit(60)
+                            ->get([
+                                'id',
+                                'codigo_control',
+                                'fecha_vigencia',
+                            ]),
+                    ],
+                ],
+            ]);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
         }
+    }
 
-        // Identificar el método de pago original.
-       $metodoRegistrado = trim((string) $factura->metodo_pago);
+    public function emitirFacturaPendiente(
+        Request $request,
+        Factura $factura,
+        FacturaService $facturaService,
+        EmisionFacturaService $emisionService
+    ): JsonResponse {
+        try {
 
-// Primero buscar por código SIAT.
-$metodoPago = SiatTipoMetodoPago::where(
-    'tipo_clasificador',
-    $metodoRegistrado
-)->first();
+            // dd(
+            //     $request,
+            //     $factura,
+            //     $facturaService,
+            //     $emisionService
+            // );
+            // Recuperar el cobro original y su recepción.
+            $factura->load('recepcion.auto');
 
-// Si no existe por código, buscar por descripción.
-// Esto permite procesar los registros de prueba antiguos.
-if (! $metodoPago) {
-    $metodoPago = SiatTipoMetodoPago::whereRaw(
-        'UPPER(TRIM(descripcion)) = ?',
-        [mb_strtoupper($metodoRegistrado)]
-    )->first();
-}
+            if (
+                $factura->estado !== 'pagada' ||
+                $factura->estado_facturacion !== 'pendiente'
+            ) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'El cobro no está pendiente de facturación.',
+                ], 422);
+            }
 
-if (! $metodoPago) {
-    throw new \RuntimeException(
-        'No se encontró el método de pago original en el catálogo SIAT.'
-    );
-}
+            $recepcion = $factura->recepcion;
 
+            if (
+                ! $recepcion ||
+                ! $recepcion->auto ||
+                $recepcion->auto->categoria_parqueo !== 'cliente'
+            ) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'No se encontró una recepción válida para este cobro.',
+                ], 422);
+            }
 
+            if ($recepcion->estado !== 'finalizado') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'La recepción no se encuentra finalizada.',
+                ], 422);
+            }
 
-        $requiereTarjeta = stripos(
-            $metodoPago->descripcion,
-            'TARJETA'
-        ) !== false;
+            // Recuperar exclusivamente el cálculo original del pago.
+            $resultado = $factura->datos_calculo;
 
-        // Validar los datos fiscales que se proporcionarán ahora.
-        $requiereOffline = $request->input('tipo_facturacion') === 'offline';
+            if (
+                ! is_array($resultado) ||
+                ! isset($resultado['cobro']) ||
+                ! is_array($resultado['cobro'])
+            ) {
+                throw new \RuntimeException(
+                    'No se encontró el cálculo original del cobro.'
+                );
+            }
+
+            // Identificar el método de pago original.
+            $metodoRegistrado = trim((string) $factura->metodo_pago);
+
+            // Primero buscar por código SIAT.
+            $metodoPago = SiatTipoMetodoPago::where(
+                'tipo_clasificador',
+                $metodoRegistrado
+            )->first();
+
+            // Si no existe por código, buscar por descripción.
+            // Esto permite procesar los registros de prueba antiguos.
+            if (! $metodoPago) {
+                $metodoPago = SiatTipoMetodoPago::whereRaw(
+                    'UPPER(TRIM(descripcion)) = ?',
+                    [mb_strtoupper($metodoRegistrado)]
+                )->first();
+            }
+
+            if (! $metodoPago) {
+                throw new \RuntimeException(
+                    'No se encontró el método de pago original en el catálogo SIAT.'
+                );
+            }
+
+            $requiereTarjeta = stripos(
+                $metodoPago->descripcion,
+                'TARJETA'
+            ) !== false;
+
+            // Validar los datos fiscales que se proporcionarán ahora.
+            $this->aplicarModalidad($request);
+            $requiereOffline = $request->input('tipo_facturacion') === 'offline';
+
+            $datos = $request->validate([
+                'prueba_redondeo' => ['nullable', 'integer', 'in:5,7'],
+                'nit_cliente' => [
+                    'required',
+                    'string',
+                    'max:30',
+                    'regex:/^[a-zA-Z0-9]+$/',
+                ],
+
+                'razon_social_cliente' => [
+                    'required',
+                    'string',
+                    'max:255',
+                ],
+
+                'tipo_documento' => [
+                    'required',
+                    'integer',
+                    'exists:siat_tipo_documento_identidades,tipo_clasificador',
+                ],
+
+                'tipo_moneda' => [
+                    'required',
+                    'integer',
+                    'in:1',
+                ],
+
+                'tipo_facturacion' => [
+                    'required',
+                    'in:online,offline',
+                ],
+
+                'complemento' => [
+                    'nullable',
+                    'string',
+                    'max:10',
+                ],
+
+                'excepcion' => [
+                    'required',
+                    'boolean',
+                ],
+
+                'numero_tarjeta' => [
+                    'nullable',
+                    Rule::requiredIf(
+                        $requiereTarjeta
+                    ),
+                    'regex:/^[0-9]{4}0{8}[0-9]{4}$/',
+                ],
+
+                'fecha_emision_offLine' => [
+                    'nullable',
+                    Rule::requiredIf(
+                        $requiereOffline
+                    ),
+                    'date_format:Y-m-d',
+                ],
+
+                'hora_emision_offLine' => [
+                    'nullable',
+                    Rule::requiredIf(
+                        $requiereOffline
+                    ),
+                    'date_format:H:i',
+                ],
+
+                'cufd_offLine' => [
+                    'nullable',
+                    Rule::requiredIf(
+                        $requiereOffline
+                    ),
+                    'integer',
+                    'exists:cufds,id',
+                ],
+
+                'uso_cafc' => [
+                    'nullable',
+                    'in:No,Si',
+                ],
+
+                'numero_factura_cafc' => [
+                    'nullable',
+                    Rule::requiredIf(
+                        $request->input('uso_cafc') === 'Si'
+                    ),
+                    'integer',
+                    'min:1',
+                    'max:9999999999',
+                ],
+            ]);
+
+            if ((int) $datos['tipo_documento'] !== 5) {
+                $datos['excepcion'] = false;
+            }
+
+            if ((int) $datos['tipo_documento'] !== 1) {
+                $datos['complemento'] = null;
+            }
+
+            if (! $requiereTarjeta) {
+                $datos['numero_tarjeta'] = null;
+            }
+
+            // SIAT necesita el código clasificador, no la descripción.
+            $datos['metodo_pago'] = (string) $metodoPago->tipo_clasificador;
+
+            // Emitir utilizando el cálculo guardado al registrar el pago.
+            $emision = $emisionService->emitir(
+                $recepcion,
+                $datos,
+                fn (): array => $resultado
+            );
+
+            // Reconstruir los datos del cobro original.
+            $datoCobro = [
+                'recepcion_id' => $factura->recepcion_id,
+                'auto_id' => $recepcion->auto_id,
+                'minutos_estancia' => $resultado['minutos_estancia'],
+                'tarifa' => $resultado['cobro'],
+                'subtotal' => $factura->subtotal,
+                'descuento' => $factura->descuento,
+                'ticket_perdido' => (bool) $factura->ticket_perdido,
+                'multa' => $factura->multa_ticket_perdido,
+                'monto_total' => $factura->monto_total,
+                'metodo_pago' => $factura->metodo_pago,
+            ];
+
+            // Actualizar el mismo registro de factura.
+            $facturaActualizada = $facturaService->generarFacturaDelCobro(
+                $recepcion,
+                $datoCobro,
+                [
+                    'nit_cliente' => $datos['nit_cliente'],
+                    'razon_social_cliente' => $datos['razon_social_cliente'],
+                    'emision' => $emision,
+                ],
+                (int) auth()->id()
+            );
+
+            return response()->json([
+                'success' => true,
+                'message' => $facturaActualizada->estado_siat === 'pendiente_envio'
+                    ? 'Factura generada fuera de línea y pendiente de envío a SIAT.'
+                    : 'Factura emitida correctamente.',
+                'data' => [
+                    'factura_id' => $facturaActualizada->id,
+                    'recepcion_id' => $facturaActualizada->recepcion_id,
+                    'monto_total' => $facturaActualizada->monto_total,
+                    'estado' => $facturaActualizada->estado,
+                    'estado_facturacion' => $facturaActualizada->estado_facturacion,
+                    'numero' => $facturaActualizada->numero,
+                    'numero_fiscal' => $facturaActualizada->numero_fiscal,
+                    'cuf' => $facturaActualizada->cuf,
+                    'estado_siat' => $facturaActualizada->estado_siat,
+                    'impresion_rollo' => route(
+                        'facturas.imprimir',
+                        [$facturaActualizada->id, 'rollo']
+                    ),
+                    'impresion_carta' => route(
+                        'facturas.imprimir',
+                        [$facturaActualizada->id, 'carta']
+                    ),
+                ],
+            ]);
+
+        } catch (\Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+    }
+
+    public function calcular(
+        Request $request,
+        Recepcion $recepcion,
+        FacturaService $facturaService
+    ): JsonResponse {
+
+        // Si no se envía la opción, asumir que requiere factura.
+        if (! $request->has('requiere_factura')) {
+            $request->merge([
+                'requiere_factura' => 1,
+            ]);
+        }
 
         $datos = $request->validate([
-            'nit_cliente' => [
-                'required',
-                'string',
-                'max:30',
-                'regex:/^[a-zA-Z0-9]+$/',
-            ],
-
-            'razon_social_cliente' => [
-                'required',
-                'string',
-                'max:255',
-            ],
-
-            'tipo_documento' => [
-                'required',
-                'integer',
-                'exists:siat_tipo_documento_identidades,tipo_clasificador',
-            ],
-
-            'tipo_moneda' => [
-                'required',
-                'integer',
-                'in:1',
-            ],
-
+            'ticket_perdido' => ['nullable', 'boolean'],
+            'descuento' => ['nullable', 'numeric', 'min:0'],
+            'requiere_factura' => ['required', 'boolean'],
             'tipo_facturacion' => [
-                'required',
+                'nullable',
+                Rule::requiredIf($request->boolean('requiere_factura')),
                 'in:online,offline',
             ],
-
-            'complemento' => [
-                'nullable',
-                'string',
-                'max:10',
-            ],
-
-            'excepcion' => [
-                'required',
-                'boolean',
-            ],
-
-            'numero_tarjeta' => [
-                'nullable',
-                \Illuminate\Validation\Rule::requiredIf(
-                    $requiereTarjeta
-                ),
-                'regex:/^[0-9]{4}0{8}[0-9]{4}$/',
-            ],
-
-            'fecha_emision_offLine' => [
-                'nullable',
-                \Illuminate\Validation\Rule::requiredIf(
-                    $requiereOffline
-                ),
-                'date_format:Y-m-d',
-            ],
-
-            'hora_emision_offLine' => [
-                'nullable',
-                \Illuminate\Validation\Rule::requiredIf(
-                    $requiereOffline
-                ),
-                'date_format:H:i',
-            ],
-
-            'cufd_offLine' => [
-                'nullable',
-                \Illuminate\Validation\Rule::requiredIf(
-                    $requiereOffline
-                ),
-                'integer',
-                'exists:cufds,id',
-            ],
-
-            'uso_cafc' => [
-                'nullable',
-                'in:No,Si',
-            ],
-
-            'numero_factura_cafc' => [
-                'nullable',
-                \Illuminate\Validation\Rule::requiredIf(
-                    $request->input('uso_cafc') === 'Si'
-                ),
-                'integer',
-                'min:1',
-                'max:9999999999',
-            ],
         ]);
-
-        if ((int) $datos['tipo_documento'] !== 5) {
-            $datos['excepcion'] = false;
-        }
-
-        if ((int) $datos['tipo_documento'] !== 1) {
-            $datos['complemento'] = null;
-        }
-
-        if (! $requiereTarjeta) {
-            $datos['numero_tarjeta'] = null;
-        }
-
-        // SIAT necesita el código clasificador, no la descripción.
-$datos['metodo_pago'] = (string) $metodoPago->tipo_clasificador;
-
-        // Emitir utilizando el cálculo guardado al registrar el pago.
-        $emision = $emisionService->emitir(
-            $recepcion,
-            $datos,
-            fn (): array => $resultado
-        );
-
-        // Reconstruir los datos del cobro original.
-        $datoCobro = [
-            'recepcion_id' => $factura->recepcion_id,
-            'auto_id' => $recepcion->auto_id,
-            'minutos_estancia' => $resultado['minutos_estancia'],
-            'tarifa' => $resultado['cobro'],
-            'subtotal' => $factura->subtotal,
-            'descuento' => $factura->descuento,
-            'ticket_perdido' => (bool) $factura->ticket_perdido,
-            'multa' => $factura->multa_ticket_perdido,
-            'monto_total' => $factura->monto_total,
-            'metodo_pago' => $factura->metodo_pago,
-        ];
-
-        // Actualizar el mismo registro de factura.
-        $facturaActualizada = $facturaService->generarFacturaDelCobro(
-            $recepcion,
-            $datoCobro,
-            [
-                'nit_cliente' => $datos['nit_cliente'],
-                'razon_social_cliente' => $datos['razon_social_cliente'],
-                'emision' => $emision,
-            ],
-            (int) auth()->id()
-        );
-
-        return response()->json([
-            'success' => true,
-            'message' => $facturaActualizada->estado_siat === 'pendiente_envio'
-                ? 'Factura generada fuera de línea y pendiente de envío a SIAT.'
-                : 'Factura emitida correctamente.',
-            'data' => [
-                'factura_id' => $facturaActualizada->id,
-                'recepcion_id' => $facturaActualizada->recepcion_id,
-                'monto_total' => $facturaActualizada->monto_total,
-                'estado' => $facturaActualizada->estado,
-                'estado_facturacion' => $facturaActualizada->estado_facturacion,
-                'numero' => $facturaActualizada->numero,
-                'numero_fiscal' => $facturaActualizada->numero_fiscal,
-                'cuf' => $facturaActualizada->cuf,
-                'estado_siat' => $facturaActualizada->estado_siat,
-                'impresion_rollo' => route(
-                    'facturas.imprimir',
-                    [$facturaActualizada->id, 'rollo']
-                ),
-                'impresion_carta' => route(
-                    'facturas.imprimir',
-                    [$facturaActualizada->id, 'carta']
-                ),
-            ],
-        ]);
-
-    } catch (\Throwable $e) {
-        return response()->json([
-            'success' => false,
-            'message' => $e->getMessage(),
-        ], 422);
-    }
-}
-
-
-
-   public function calcular(
-    Request $request,
-    Recepcion $recepcion,
-    FacturaService $facturaService
-): JsonResponse {
-
-    // Si no se envía la opción, asumir que requiere factura.
-    if (! $request->has('requiere_factura')) {
-        $request->merge([
-            'requiere_factura' => 1,
-        ]);
-    }
-
-    $datos = $request->validate([
-        'ticket_perdido' => ['nullable', 'boolean'],
-        'descuento' => ['nullable', 'numeric', 'min:0'],
-        'requiere_factura' => ['required', 'boolean'],
-        'tipo_facturacion' => [
-            'nullable',
-            Rule::requiredIf($request->boolean('requiere_factura')),
-            'in:online,offline',
-        ],
-    ]);
 
         if ($recepcion->estado !== 'activo') {
             return response()->json([
@@ -588,7 +608,7 @@ $datos['metodo_pago'] = (string) $metodoPago->tipo_clasificador;
             ->where('estado', true)
             ->first();
 
-        if (!$configuracionCobro) {
+        if (! $configuracionCobro) {
             return response()->json([
                 'success' => false,
                 'message' => 'No existe una configuración de cobro activa para este tipo de vehículo.',
@@ -597,14 +617,13 @@ $datos['metodo_pago'] = (string) $metodoPago->tipo_clasificador;
 
         $minutosTolerancia = (int) $configuracionCobro->minutos_tolerancia;
 
-        $segundosEstancia = \Carbon\Carbon::parse(
+        $segundosEstancia = Carbon::parse(
             $recepcion->fecha_hora_ingreso
         )->diffInSeconds(now());
 
         $segundosTolerancia = $minutosTolerancia * 60;
 
         $puedeSalirSinCobro = $segundosEstancia <= $segundosTolerancia;
-
 
         try {
             $resultado = $facturaService->calcularMontoACobrar(
@@ -627,6 +646,8 @@ $datos['metodo_pago'] = (string) $metodoPago->tipo_clasificador;
                         'multa' => $resultado['multa'],
                         'monto_total' => $resultado['monto_total'],
                         'iva' => $resultado['iva'],
+                        'precio_neto' => $resultado['precio_neto'],
+                        'aviso_emision' => $resultado['aviso_emision'],
                         'cobro' => $resultado['cobro'],
                         'puede_salir_sin_cobro' => $puedeSalirSinCobro,
                         'minutos_tolerancia' => $minutosTolerancia,
@@ -639,7 +660,7 @@ $datos['metodo_pago'] = (string) $metodoPago->tipo_clasificador;
             $puntoVenta = $usuario->puntoVenta;
             $sucursal = $usuario->sucursal;
 
-           
+            $this->aplicarModalidad($request);
             $offline = $request->input('tipo_facturacion') === 'offline';
             $cuis = $puntoVenta?->cuisVigente();
             if ($offline && ! $cuis && $puntoVenta && $sucursal) {
@@ -709,10 +730,13 @@ $datos['metodo_pago'] = (string) $metodoPago->tipo_clasificador;
                     'multa' => $resultado['multa'],
                     'monto_total' => $resultado['monto_total'],
                     'iva' => $resultado['iva'],
+                    'precio_neto' => $resultado['precio_neto'],
+                    'aviso_emision' => $resultado['aviso_emision'],
                     'cobro' => $resultado['cobro'],
                     'puede_salir_sin_cobro' => $puedeSalirSinCobro,
                     'minutos_tolerancia' => $minutosTolerancia,
                     'facturacion' => [
+                        'offlineConfigurado' => ! $configuracion->modalidad,
                         'verificacionSiat' => $verificacionSiat,
                         'cuis' => $cuis->codigo,
                         'cufd' => $cufd,
@@ -733,68 +757,68 @@ $datos['metodo_pago'] = (string) $metodoPago->tipo_clasificador;
         }
     }
 
-public function cancelarDentroTolerancia(
-    Recepcion $recepcion,
-    RecepcionService $recepcionService
-): JsonResponse {
-    try {
-        $recepcionActual = Recepcion::with('auto', 'espacio.piso')
-            ->findOrFail($recepcion->id);
+    public function cancelarDentroTolerancia(
+        Recepcion $recepcion,
+        RecepcionService $recepcionService
+    ): JsonResponse {
+        try {
+            $recepcionActual = Recepcion::with('auto', 'espacio.piso')
+                ->findOrFail($recepcion->id);
 
-        if ($recepcionActual->estado !== 'activo') {
+            if ($recepcionActual->estado !== 'activo') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'La recepción ya no está activa.',
+                ], 422);
+            }
+
+            if (
+                ! $recepcionActual->auto ||
+                $recepcionActual->auto->categoria_parqueo !== 'cliente'
+            ) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Esta operación solo corresponde a clientes.',
+                ], 422);
+            }
+
+            // El servicio verifica nuevamente la tolerancia y cancela
+            // la recepción liberando el espacio correspondiente.
+            $recepcionCancelada = $recepcionService->cancelar(
+                $recepcionActual,
+                (int) auth()->id()
+            );
+
+            // Preparar datos para el comprobante de salida.
+            $recepcionCancelada->load('auto', 'espacio.piso');
+
+            $comprobanteSalida = $this->datosComprobanteSalida(
+                $recepcionCancelada,
+                null,
+                true
+            );
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Salida registrada dentro del tiempo de tolerancia. No se realizó ningún cobro.',
+                'data' => [
+                    'recepcion_id' => $recepcionCancelada->id,
+                    'placa' => $recepcionActual->auto->placa,
+                    'estado' => $recepcionCancelada->estado,
+                    'fecha_hora_ingreso' => $recepcionActual->fecha_hora_ingreso,
+                    'fecha_hora_salida' => now()->format('Y-m-d H:i:s'),
+                    'sin_cobro' => true,
+                    'comprobante_salida' => $comprobanteSalida,
+                ],
+            ]);
+
+        } catch (\Throwable $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'La recepción ya no está activa.',
+                'message' => $e->getMessage(),
             ], 422);
         }
-
-        if (
-            !$recepcionActual->auto ||
-            $recepcionActual->auto->categoria_parqueo !== 'cliente'
-        ) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Esta operación solo corresponde a clientes.',
-            ], 422);
-        }
-
-        // El servicio verifica nuevamente la tolerancia y cancela
-        // la recepción liberando el espacio correspondiente.
-        $recepcionCancelada = $recepcionService->cancelar(
-            $recepcionActual,
-            (int) auth()->id()
-        );
-
-        // Preparar datos para el comprobante de salida.
-        $recepcionCancelada->load('auto', 'espacio.piso');
-
-        $comprobanteSalida = $this->datosComprobanteSalida(
-            $recepcionCancelada,
-            null,
-            true
-        );
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Salida registrada dentro del tiempo de tolerancia. No se realizó ningún cobro.',
-            'data' => [
-                'recepcion_id' => $recepcionCancelada->id,
-                'placa' => $recepcionActual->auto->placa,
-                'estado' => $recepcionCancelada->estado,
-                'fecha_hora_ingreso' => $recepcionActual->fecha_hora_ingreso,
-                'fecha_hora_salida' => now()->format('Y-m-d H:i:s'),
-                'sin_cobro' => true,
-                'comprobante_salida' => $comprobanteSalida,
-            ],
-        ]);
-
-    } catch (\Throwable $e) {
-        return response()->json([
-            'success' => false,
-            'message' => $e->getMessage(),
-        ], 422);
     }
-}
 
     public function confirmar(
         Request $request,
@@ -804,306 +828,307 @@ public function cancelarDentroTolerancia(
         EmisionFacturaService $emisionService
     ): JsonResponse {
 
-       
-$requiereFactura = $request->boolean('requiere_factura');
+        $requiereFactura = $request->boolean('requiere_factura');
+        if ($requiereFactura) {
+            $this->aplicarModalidad($request);
+        }
 
-$metodoPago = SiatTipoMetodoPago::where(
-    'tipo_clasificador',
-    $request->input('metodo_pago')
-)->first();
+        $metodoPago = SiatTipoMetodoPago::where(
+            'tipo_clasificador',
+            $request->input('metodo_pago')
+        )->first();
 
-$requiereTarjeta = $metodoPago &&
-    stripos($metodoPago->descripcion, 'TARJETA') !== false;
+        $requiereTarjeta = $metodoPago &&
+            stripos($metodoPago->descripcion, 'TARJETA') !== false;
 
-$datos = $request->validate([
-    'requiere_factura' => ['required', 'boolean'],
+        $datos = $request->validate([
+            'requiere_factura' => ['required', 'boolean'],
+            'prueba_redondeo' => ['nullable', 'integer', 'in:5,7'],
 
-    'ticket_perdido' => ['required', 'boolean'],
-    'descuento' => ['nullable', 'numeric', 'min:0'],
+            'ticket_perdido' => ['required', 'boolean'],
+            'descuento' => ['nullable', 'numeric', 'min:0'],
 
-    'metodo_pago' => [
-        'required',
-        'integer',
-        Rule::exists('siat_tipo_metodo_pagos', 'tipo_clasificador')
-            ->whereNull('deleted_at'),
-    ],
+            'metodo_pago' => [
+                'required',
+                'integer',
+                Rule::exists('siat_tipo_metodo_pagos', 'tipo_clasificador')
+                    ->whereNull('deleted_at'),
+            ],
 
-    // Datos fiscales: obligatorios solamente cuando se factura.
-    'nit_cliente' => [
-        'nullable',
-        Rule::requiredIf($requiereFactura),
-        'string',
-        'max:30',
-        'regex:/^[a-zA-Z0-9]+$/',
-    ],
+            // Datos fiscales: obligatorios solamente cuando se factura.
+            'nit_cliente' => [
+                'nullable',
+                Rule::requiredIf($requiereFactura),
+                'string',
+                'max:30',
+                'regex:/^[a-zA-Z0-9]+$/',
+            ],
 
-    'razon_social_cliente' => [
-        'nullable',
-        Rule::requiredIf($requiereFactura),
-        'string',
-        'max:255',
-    ],
+            'razon_social_cliente' => [
+                'nullable',
+                Rule::requiredIf($requiereFactura),
+                'string',
+                'max:255',
+            ],
 
-    'tipo_documento' => [
-        'nullable',
-        Rule::requiredIf($requiereFactura),
-        'integer',
-        'exists:siat_tipo_documento_identidades,tipo_clasificador',
-    ],
+            'tipo_documento' => [
+                'nullable',
+                Rule::requiredIf($requiereFactura),
+                'integer',
+                'exists:siat_tipo_documento_identidades,tipo_clasificador',
+            ],
 
-    'tipo_moneda' => [
-        'nullable',
-        Rule::requiredIf($requiereFactura),
-        'integer',
-        'in:1',
-    ],
+            'tipo_moneda' => [
+                'nullable',
+                Rule::requiredIf($requiereFactura),
+                'integer',
+                'in:1',
+            ],
 
-    'tipo_facturacion' => [
-        'nullable',
-        Rule::requiredIf($requiereFactura),
-        'in:online,offline',
-    ],
+            'tipo_facturacion' => [
+                'nullable',
+                Rule::requiredIf($requiereFactura),
+                'in:online,offline',
+            ],
 
-    'complemento' => ['nullable', 'string', 'max:10'],
+            'complemento' => ['nullable', 'string', 'max:10'],
 
-    'excepcion' => [
-        'nullable',
-        Rule::requiredIf($requiereFactura),
-        'boolean',
-    ],
+            'excepcion' => [
+                'nullable',
+                Rule::requiredIf($requiereFactura),
+                'boolean',
+            ],
 
-    'numero_tarjeta' => [
-        'nullable',
-        Rule::requiredIf($requiereFactura && $requiereTarjeta),
-        'regex:/^[0-9]{4}0{8}[0-9]{4}$/',
-    ],
+            'numero_tarjeta' => [
+                'nullable',
+                Rule::requiredIf($requiereFactura && $requiereTarjeta),
+                'regex:/^[0-9]{4}0{8}[0-9]{4}$/',
+            ],
 
-    'fecha_emision_offLine' => [
-        'nullable',
-        Rule::requiredIf(
-            $requiereFactura &&
-            $request->input('tipo_facturacion') === 'offline'
-        ),
-        'date_format:Y-m-d',
-    ],
+            'fecha_emision_offLine' => [
+                'nullable',
+                Rule::requiredIf(
+                    $requiereFactura &&
+                    $request->input('tipo_facturacion') === 'offline'
+                ),
+                'date_format:Y-m-d',
+            ],
 
-    'hora_emision_offLine' => [
-        'nullable',
-        Rule::requiredIf(
-            $requiereFactura &&
-            $request->input('tipo_facturacion') === 'offline'
-        ),
-        'date_format:H:i',
-    ],
+            'hora_emision_offLine' => [
+                'nullable',
+                Rule::requiredIf(
+                    $requiereFactura &&
+                    $request->input('tipo_facturacion') === 'offline'
+                ),
+                'date_format:H:i',
+            ],
 
-    'cufd_offLine' => [
-        'nullable',
-        Rule::requiredIf(
-            $requiereFactura &&
-            $request->input('tipo_facturacion') === 'offline'
-        ),
-        'integer',
-        'exists:cufds,id',
-    ],
+            'cufd_offLine' => [
+                'nullable',
+                Rule::requiredIf(
+                    $requiereFactura &&
+                    $request->input('tipo_facturacion') === 'offline'
+                ),
+                'integer',
+                'exists:cufds,id',
+            ],
 
-    'uso_cafc' => ['nullable', 'in:No,Si'],
+            'uso_cafc' => ['nullable', 'in:No,Si'],
 
-    'numero_factura_cafc' => [
-        'nullable',
-        Rule::requiredIf(
-            $requiereFactura &&
-            $request->input('uso_cafc') === 'Si'
-        ),
-        'integer',
-        'min:1',
-        'max:9999999999',
-    ],
-]);
+            'numero_factura_cafc' => [
+                'nullable',
+                Rule::requiredIf(
+                    $requiereFactura &&
+                    $request->input('uso_cafc') === 'Si'
+                ),
+                'integer',
+                'min:1',
+                'max:9999999999',
+            ],
+        ]);
 
-if ($requiereFactura) {
-    if ((int) $datos['tipo_documento'] !== 5) {
-        $datos['excepcion'] = false;
-    }
+        if ($requiereFactura) {
+            if ((int) $datos['tipo_documento'] !== 5) {
+                $datos['excepcion'] = false;
+            }
 
-    if ((int) $datos['tipo_documento'] !== 1) {
-        $datos['complemento'] = null;
-    }
+            if ((int) $datos['tipo_documento'] !== 1) {
+                $datos['complemento'] = null;
+            }
 
-    if (! $requiereTarjeta) {
-        $datos['numero_tarjeta'] = null;
-    }
-}
-
+            if (! $requiereTarjeta) {
+                $datos['numero_tarjeta'] = null;
+            }
+        }
 
         try {
-            
-$factura = DB::transaction(function () use (
-    $recepcion,
-    $datos,
-    $requiereFactura,
-    $facturaService,
-    $recepcionService,
-    $emisionService
-) {
-    $recepcionActual = Recepcion::lockForUpdate()
-        ->findOrFail($recepcion->id);
 
-    if ($recepcionActual->estado !== 'activo') {
-        throw new \Exception('La recepción ya no está activa.');
-    }
+            $factura = DB::transaction(function () use (
+                $recepcion,
+                $datos,
+                $requiereFactura,
+                $facturaService,
+                $recepcionService,
+                $emisionService
+            ) {
+                $recepcionActual = Recepcion::lockForUpdate()
+                    ->findOrFail($recepcion->id);
 
-    $recepcionActual->load('auto');
+                if ($recepcionActual->estado !== 'activo') {
+                    throw new \Exception('La recepción ya no está activa.');
+                }
 
-    if (
-        ! $recepcionActual->auto ||
-        $recepcionActual->auto->categoria_parqueo !== 'cliente'
-    ) {
-        throw new \Exception(
-            'Solo se pueden cobrar vehículos de clientes.'
-        );
-    }
+                $recepcionActual->load('auto');
 
-    $usuarioId = (int) auth()->id();
+                if (
+                    ! $recepcionActual->auto ||
+                    $recepcionActual->auto->categoria_parqueo !== 'cliente'
+                ) {
+                    throw new \Exception(
+                        'Solo se pueden cobrar vehículos de clientes.'
+                    );
+                }
 
-    if ($requiereFactura) {
-        ConfiguracionParqueo::query()
-            ->lockForUpdate()
-            ->findOrFail(config('control.CONFIGURACION_PARQUEO'));
-    }
+                $usuarioId = (int) auth()->id();
 
-    if ($recepcionActual->factura()->exists()) {
-        throw new \RuntimeException(
-            'Esta recepción ya tiene un registro de cobro.'
-        );
-    }
+                if ($requiereFactura) {
+                    ConfiguracionParqueo::query()
+                        ->lockForUpdate()
+                        ->findOrFail(config('control.CONFIGURACION_PARQUEO'));
+                }
 
-    $asignacion = AsignacionEspacio::where(
-        'auto_id',
-        $recepcionActual->auto_id
-    )
-        ->where('espacio_id', $recepcionActual->espacio_id)
-        ->where('estado', true)
-        ->whereNull('fecha_fin')
-        ->lockForUpdate()
-        ->first();
+                if ($recepcionActual->factura()->exists()) {
+                    throw new \RuntimeException(
+                        'Esta recepción ya tiene un registro de cobro.'
+                    );
+                }
 
-    if (! $asignacion || ! $recepcionActual->espacio) {
-        throw new \RuntimeException(
-            'La recepción no tiene una asignación de espacio activa.'
-        );
-    }
+                $asignacion = AsignacionEspacio::where(
+                    'auto_id',
+                    $recepcionActual->auto_id
+                )
+                    ->where('espacio_id', $recepcionActual->espacio_id)
+                    ->where('estado', true)
+                    ->whereNull('fecha_fin')
+                    ->lockForUpdate()
+                    ->first();
 
-    // Obtener el cálculo antes de registrar la salida.
-    if ($requiereFactura) {
-        // Se conserva el flujo actual de emisión, incluido el offline.
-        $emision = $emisionService->emitir(
-            $recepcionActual,
-            $datos,
-            fn (): array => $facturaService->calcularMontoACobrar(
-                $recepcionActual,
-                (bool) $datos['ticket_perdido'],
-                (float) ($datos['descuento'] ?? 0)
-            )
-        );
+                if (! $asignacion || ! $recepcionActual->espacio) {
+                    throw new \RuntimeException(
+                        'La recepción no tiene una asignación de espacio activa.'
+                    );
+                }
 
-        $datos = $emision['datos'];
-        $calculo = $emision['calculo'];
-    } else {
-        // Cobro sin factura: no se consulta ni se invoca SIAT.
-        $calculo = $facturaService->calcularMontoACobrar(
-            $recepcionActual,
-            (bool) $datos['ticket_perdido'],
-            (float) ($datos['descuento'] ?? 0)
-        );
-    }
+                // Obtener el cálculo antes de registrar la salida.
+                if ($requiereFactura) {
+                    // Se conserva el flujo actual de emisión, incluido el offline.
+                    $emision = $emisionService->emitir(
+                        $recepcionActual,
+                        $datos,
+                        fn (): array => $facturaService->calcularMontoACobrar(
+                            $recepcionActual,
+                            (bool) $datos['ticket_perdido'],
+                            (float) ($datos['descuento'] ?? 0)
+                        )
+                    );
 
-    // Registrar la salida del vehículo.
-    $recepcionService->registrarSalida(
-        $recepcionActual,
-        $usuarioId,
-        $usuarioId
-    );
+                    $datos = $emision['datos'];
+                    $calculo = $emision['calculo'];
+                } else {
+                    // Cobro sin factura: no se consulta ni se invoca SIAT.
+                    $calculo = $facturaService->calcularMontoACobrar(
+                        $recepcionActual,
+                        (bool) $datos['ticket_perdido'],
+                        (float) ($datos['descuento'] ?? 0)
+                    );
+                }
 
-    // Registrar el pago en ambos casos.
-    $datoCobro = $facturaService->registrarCobro(
-        $recepcionActual,
-        (bool) $datos['ticket_perdido'],
-        (float) ($datos['descuento'] ?? 0),
-        (string) $datos['metodo_pago'],
-        $calculo
-    );
+                // Registrar la salida del vehículo.
+                $recepcionService->registrarSalida(
+                    $recepcionActual,
+                    $usuarioId,
+                    $usuarioId
+                );
 
-    if ($requiereFactura) {
-        // Completar el mismo registro con los datos fiscales.
-        return $facturaService->generarFacturaDelCobro(
-            $recepcionActual,
-            $datoCobro,
-            [
-                'nit_cliente' => $datos['nit_cliente'] ?? null,
-                'razon_social_cliente' => $datos['razon_social_cliente'] ?? null,
-                'emision' => $emision,
-            ],
-            $usuarioId
-        );
-    }
+                // Registrar el pago en ambos casos.
+                $datoCobro = $facturaService->registrarCobro(
+                    $recepcionActual,
+                    (bool) $datos['ticket_perdido'],
+                    (float) ($datos['descuento'] ?? 0),
+                    (string) $datos['metodo_pago'],
+                    $calculo
+                );
 
-    // Sin factura: recuperar el registro de pago ya creado.
-    return $recepcionActual->factura()->firstOrFail();
-});
+                if ($requiereFactura) {
+                    // Completar el mismo registro con los datos fiscales.
+                    return $facturaService->generarFacturaDelCobro(
+                        $recepcionActual,
+                        $datoCobro,
+                        [
+                            'nit_cliente' => $datos['nit_cliente'] ?? null,
+                            'razon_social_cliente' => $datos['razon_social_cliente'] ?? null,
+                            'emision' => $emision,
+                        ],
+                        $usuarioId
+                    );
+                }
 
-$comprobanteSalida = null;
+                // Sin factura: recuperar el registro de pago ya creado.
+                return $recepcionActual->factura()->firstOrFail();
+            });
 
-if (! $requiereFactura) {
-    $factura->load([
-        'recepcion.auto',
-        'recepcion.espacio.piso',
-    ]);
+            $comprobanteSalida = null;
 
-    $comprobanteSalida = $this->datosComprobanteSalida(
-        $factura->recepcion,
-        $factura,
-        false
-    );
-}
-            
-return response()->json([
-    'success' => true,
-    'message' => ! $requiereFactura
-        ? 'Cobro registrado correctamente. No se emitió factura.'
-        : (
-            $factura->estado_siat === 'pendiente_envio'
-                ? 'Cobro registrado. Factura fuera de línea generada, pendiente de envío a SIAT.'
-                : 'Factura aceptada por SIAT y cobro registrado correctamente.'
-        ),
-    'data' => [
-        'factura_id' => $factura->id,
-        'recepcion_id' => $factura->recepcion_id,
-        'monto_total' => $factura->monto_total,
-        'metodo_pago' => $factura->metodo_pago,
-        'estado' => $factura->estado,
-        'estado_facturacion' => $factura->estado_facturacion,
-        'requiere_factura' => $requiereFactura,
-        'comprobante_salida' => $comprobanteSalida,
+            if (! $requiereFactura) {
+                $factura->load([
+                    'recepcion.auto',
+                    'recepcion.espacio.piso',
+                ]);
 
-        'numero' => $requiereFactura ? $factura->numero : null,
-        'numero_fiscal' => $requiereFactura
-            ? $factura->numero_fiscal
-            : null,
-        'cuf' => $requiereFactura ? $factura->cuf : null,
-        'estado_siat' => $requiereFactura
-            ? $factura->estado_siat
-            : null,
+                $comprobanteSalida = $this->datosComprobanteSalida(
+                    $factura->recepcion,
+                    $factura,
+                    false
+                );
+            }
 
-        'impresion_rollo' => $requiereFactura
-            ? route('facturas.imprimir', [$factura->id, 'rollo'])
-            : null,
+            return response()->json([
+                'success' => true,
+                'message' => ! $requiereFactura
+                    ? 'Cobro registrado correctamente. No se emitió factura.'
+                    : (
+                        $factura->estado_siat === 'pendiente_envio'
+                            ? 'Cobro registrado. Factura fuera de línea generada, pendiente de envío a SIAT.'
+                            : 'Factura aceptada por SIAT y cobro registrado correctamente.'
+                    ),
+                'data' => [
+                    'factura_id' => $factura->id,
+                    'recepcion_id' => $factura->recepcion_id,
+                    'monto_total' => $factura->monto_total,
+                    'metodo_pago' => $factura->metodo_pago,
+                    'estado' => $factura->estado,
+                    'estado_facturacion' => $factura->estado_facturacion,
+                    'requiere_factura' => $requiereFactura,
+                    'comprobante_salida' => $comprobanteSalida,
 
-        'impresion_carta' => $requiereFactura
-            ? route('facturas.imprimir', [$factura->id, 'carta'])
-            : null,
-    ],
-]);
+                    'numero' => $requiereFactura ? $factura->numero : null,
+                    'numero_fiscal' => $requiereFactura
+                        ? $factura->numero_fiscal
+                        : null,
+                    'cuf' => $requiereFactura ? $factura->cuf : null,
+                    'estado_siat' => $requiereFactura
+                        ? $factura->estado_siat
+                        : null,
 
+                    'impresion_rollo' => $requiereFactura
+                        ? route('facturas.imprimir', [$factura->id, 'rollo'])
+                        : null,
+
+                    'impresion_carta' => $requiereFactura
+                        ? route('facturas.imprimir', [$factura->id, 'carta'])
+                        : null,
+                ],
+            ]);
 
         } catch (\Throwable $e) {
             return response()->json([
@@ -1156,10 +1181,10 @@ return response()->json([
             });
 
             $comprobanteSalida = $this->datosComprobanteSalida(
-    $recepcionActual,
-    null,
-    true
-);
+                $recepcionActual,
+                null,
+                true
+            );
 
             return response()->json([
                 'success' => true,
@@ -1181,87 +1206,82 @@ return response()->json([
         }
     }
 
+    private function datosComprobanteSalida(
+        Recepcion $recepcion,
+        ?Factura $factura = null,
+        bool $sinCobro = false
+    ): array {
+        $recepcion->loadMissing([
+            'auto',
+            'espacio.piso',
+        ]);
 
+        $espacio = $recepcion->espacio;
+        $piso = $espacio?->piso;
 
-private function datosComprobanteSalida(
-    Recepcion $recepcion,
-    ?Factura $factura = null,
-    bool $sinCobro = false
-): array {
-    $recepcion->loadMissing([
-        'auto',
-        'espacio.piso',
-    ]);
+        $fechaIngreso = $recepcion->fecha_hora_ingreso
+            ? \Illuminate\Support\Carbon::parse(
+                $recepcion->fecha_hora_ingreso
+            )
+            : null;
 
-    $espacio = $recepcion->espacio;
-    $piso = $espacio?->piso;
+        $fechaSalida = $recepcion->fecha_hora_salida
+            ? \Illuminate\Support\Carbon::parse(
+                $recepcion->fecha_hora_salida
+            )
+            : now();
 
-    $fechaIngreso = $recepcion->fecha_hora_ingreso
-        ? \Illuminate\Support\Carbon::parse(
-            $recepcion->fecha_hora_ingreso
-        )
-        : null;
+        $minutos = $fechaIngreso
+            ? $fechaIngreso->diffInMinutes($fechaSalida)
+            : 0;
 
-    $fechaSalida = $recepcion->fecha_hora_salida
-        ? \Illuminate\Support\Carbon::parse(
-            $recepcion->fecha_hora_salida
-        )
-        : now();
+        $datosCalculo = $factura?->datos_calculo;
 
-    $minutos = $fechaIngreso
-        ? $fechaIngreso->diffInMinutes($fechaSalida)
-        : 0;
+        if (is_string($datosCalculo)) {
+            $datosCalculo = json_decode($datosCalculo, true);
+        }
 
-    $datosCalculo = $factura?->datos_calculo;
+        $tarifa = is_array($datosCalculo)
+            ? ($datosCalculo['cobro'] ?? null)
+            : null;
 
-    if (is_string($datosCalculo)) {
-        $datosCalculo = json_decode($datosCalculo, true);
+        return [
+            'recepcion_id' => $recepcion->id,
+            'numero_ticket' => $recepcion->numero_ticket,
+            'placa' => $recepcion->auto?->placa ?? '—',
+
+            'tipo_vehiculo' => ($recepcion->auto?->tipo ?? '') === 'motocicleta'
+                ? 'Motocicleta'
+                : 'Automóvil',
+
+            'categoria_parqueo' => $recepcion->auto?->categoria_parqueo,
+
+            'piso' => $piso?->nombre ?? '—',
+            'espacio' => $espacio?->codigo ?? '—',
+
+            'ubicacion' => trim(
+                ($piso?->nombre ?? '—').' / '.
+                ($espacio?->codigo ?? '—')
+            ),
+
+            'fecha_ingreso' => $fechaIngreso?->format('d/m/Y H:i') ?? '—',
+            'fecha_salida' => $fechaSalida->format('d/m/Y H:i'),
+
+            'tiempo' => $minutos.' minutos',
+            'minutos_estancia' => $minutos,
+
+            'tarifa' => $sinCobro
+                ? 'SIN COBRO'
+                : ($tarifa ?? 'Parqueo'),
+
+            'total' => $sinCobro
+                ? 0
+                : (float) ($factura?->monto_total ?? 0),
+
+            'sin_cobro' => $sinCobro,
+
+            'sitio_web' => 'makroabastogranvia.com.bo',
+            'leyenda' => 'COMPROBANTE SIN VALOR FISCAL',
+        ];
     }
-
-    $tarifa = is_array($datosCalculo)
-        ? ($datosCalculo['cobro'] ?? null)
-        : null;
-
-    return [
-        'recepcion_id' => $recepcion->id,
-        'numero_ticket' => $recepcion->numero_ticket,
-        'placa' => $recepcion->auto?->placa ?? '—',
-
-        'tipo_vehiculo' => ($recepcion->auto?->tipo ?? '') === 'motocicleta'
-            ? 'Motocicleta'
-            : 'Automóvil',
-
-        'categoria_parqueo' => $recepcion->auto?->categoria_parqueo,
-
-        'piso' => $piso?->nombre ?? '—',
-        'espacio' => $espacio?->codigo ?? '—',
-
-        'ubicacion' => trim(
-            ($piso?->nombre ?? '—') . ' / ' .
-            ($espacio?->codigo ?? '—')
-        ),
-
-        'fecha_ingreso' => $fechaIngreso?->format('d/m/Y H:i') ?? '—',
-        'fecha_salida' => $fechaSalida->format('d/m/Y H:i'),
-
-        'tiempo' => $minutos . ' minutos',
-        'minutos_estancia' => $minutos,
-
-        'tarifa' => $sinCobro
-            ? 'SIN COBRO'
-            : ($tarifa ?? 'Parqueo'),
-
-        'total' => $sinCobro
-            ? 0
-            : (float) ($factura?->monto_total ?? 0),
-
-        'sin_cobro' => $sinCobro,
-
-        'sitio_web' => 'makroabastogranvia.com.bo',
-        'leyenda' => 'COMPROBANTE SIN VALOR FISCAL',
-    ];
 }
-
-
-
-    }

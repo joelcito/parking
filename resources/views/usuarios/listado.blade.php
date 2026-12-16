@@ -78,6 +78,8 @@
                                     data-celular="{{ $usuario->celular }}"
                                     data-direccion="{{ $usuario->direccion }}"
                                     data-rol-id="{{ $usuario->rol_id }}"
+                                    data-sucursal-id="{{ $usuario->sucursal_id }}"
+                                    data-punto-venta-id="{{ $usuario->punto_venta_id }}"
                                     data-estado="{{ (int) $usuario->estado }}"
                                     data-update-url="{{ route('usuarios.update', $usuario) }}"
                                     aria-label="Editar usuario"
@@ -127,12 +129,35 @@
 @push('scripts')
 <script>
     const formularioUsuario = () => document.getElementById('user-form');
+    const puntosPorSucursal = @js($sucursales->pluck('puntoVentas', 'id'));
+
+    function configurarPuntosUsuario(form, sucursalId = '', puntoVentaId = '') {
+        const sucursal = form.elements.sucursal_id;
+        const punto = form.elements.punto_venta_id;
+        function actualizarPuntos() {
+            const puntos = puntosPorSucursal[sucursal.value] || [];
+            const mensaje = !sucursal.value ? 'Seleccione primero una sucursal'
+                : puntos.length ? 'Seleccione un punto de venta' : 'Esta sucursal no tiene puntos de venta';
+            punto.replaceChildren(new Option(mensaje, ''));
+            for (const item of puntos) {
+                const nombre = item.nombrePuntoVenta || 'Punto de venta';
+                punto.add(new Option(item.codigoPuntoVenta + ' · ' + nombre, item.id));
+            }
+            punto.disabled = !sucursal.value;
+            punto.required = Boolean(sucursal.value);
+        }
+        sucursal.value = sucursalId;
+        sucursal.addEventListener('change', actualizarPuntos);
+        actualizarPuntos();
+        if (puntoVentaId) punto.value = puntoVentaId;
+    }
     function modalNuevoUser() {
         const contenido = window.Parqueo.openModal('user');
         if (!contenido) return;
         const form = contenido.find('#user-form')[0];
         form.reset();
         form.action = @json(route('usuarios.store'));
+        configurarPuntosUsuario(form);
         contenido.find('#user-modal-title').text('Nuevo usuario');
         contenido.find('#user-method').val('POST');
         contenido.find('#password').prop('required', true);
@@ -148,6 +173,7 @@
         const datos = button.dataset;
         form.reset();
         form.action = datos.updateUrl;
+        configurarPuntosUsuario(form, datos.sucursalId, datos.puntoVentaId);
         contenido.find('#user-modal-title').text('Editar usuario');
         contenido.find('#user-method').val('PUT');
         contenido.find('#rol_id').val(datos.rolId);

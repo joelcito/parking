@@ -10,7 +10,9 @@ use App\Models\Sucursal;
 use App\Models\UrlApiServicioSiat;
 use Carbon\Carbon;
 use Exception;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use SoapFault;
 
 class SiatController extends Controller
@@ -1810,7 +1812,20 @@ class SiatController extends Controller
     // }
     */
 
-    public function verificarConeccion($sucursal_id, $cuis_id, $punto_venta_id, $codigoAmbiente)
+    public function verificarConeccion(int $sucursal_id, int $cuis_id, int $punto_venta_id, int $codigoAmbiente, bool $renovar = false): array
+    {
+        $clave = implode(':', ['cufd', config('control.VERSION'), $codigoAmbiente, $sucursal_id, $punto_venta_id, $cuis_id]);
+
+        try {
+            return Cache::lock($clave, 120)->block(15, fn (): array => $this->obtenerCufd(
+                $sucursal_id, $cuis_id, $punto_venta_id, $codigoAmbiente, $renovar
+            ));
+        } catch (LockTimeoutException) {
+            return ['estado' => false, 'cufd' => null, 'error' => 'Ya se está solicitando un CUFD. Intenta nuevamente en unos segundos.'];
+        }
+    }
+
+    private function obtenerCufd(int $sucursal_id, int $cuis_id, int $punto_venta_id, int $codigoAmbiente, bool $renovar): array
     {
         $configuracion = ConfiguracionParqueo::find(config('control.CONFIGURACION_PARQUEO'));
 
@@ -1825,11 +1840,11 @@ class SiatController extends Controller
             ->where('punto_venta_id', $punto_venta_id)
             ->where('codigo_ambiente', $codigoAmbiente)
             ->where('version', config('control.VERSION'))
-            ->latest()
+            ->latest('id')
             ->first();
 
         // Verificar si existe un CUFD vigente
-        if ($cufdDelDia && Carbon::parse($cufdDelDia->fecha_vigencia)->gt(now())) {
+        if (! $renovar && $cufdDelDia && Carbon::parse($cufdDelDia->fecha_vigencia)->gt(now())) {
 
             $cufdRescatadoUtilizar['estado'] = true;
             $cufdRescatadoUtilizar['cufd'] = $cufdDelDia;
@@ -1905,86 +1920,20 @@ class SiatController extends Controller
         return $cufdRescatadoUtilizar;
     }
 
-    /*
-    public function registroEventoSignificativo(
-        $header,
-        $url4,
-        $codigoAmbiente,
-        $codigoPuntoVenta,
-        $codigoSistema,
-        $codigoSucursal,
-        $scufd,
-        $scuis,
-        $nit,
+    /**
+     * @param  array<string, int|string>  $solicitud
+     * @return array<string, mixed>
+     */
+    public function registroEventoSignificativo(string $header, string $url, array $solicitud): array
+    {
+        $contexto = stream_context_create(['http' => ['header' => $header, 'timeout' => 20]]);
+        $cliente = new \SoapClient($url, ['stream_context' => $contexto, 'connection_timeout' => 15, 'cache_wsdl' => WSDL_CACHE_NONE]);
+        $respuesta = $cliente->registroEventoSignificativo(['SolicitudEventoSignificativo' => $solicitud]);
 
-        $codMotEvent, $cufdEvent, $desc, $fechaIni, $fechaFin
-        ){
-
-        // $this->verificarConeccion();
-        // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!
-        // $this->verificarConeccion();
-        // ESO VERIFICAR !!!!!!!!!!!!! OJOOOO !!!!!!!!!!! PIOJO!!!!!!!!!
-
-        $wsdl                   = $url4;
-        $codigoAmbiente         = $codigoAmbiente;
-        $codigoMotivoEvento     = $codMotEvent;
-        $codigoPuntoVenta       = $codigoPuntoVenta;
-        $codigoSistema          = $codigoSistema;
-        $codigoSucursal         = $codigoSucursal;
-        $cufd                   = $scufd;
-        $cufdEvento             = $cufdEvent;
-        $cuis                   = $scuis;
-        $descripcion            = $desc;
-        $fechaHoraFinEvento     = $fechaFin;
-        $fechaHoraInicioEvento  = $fechaIni;
-        $nit                    = $nit;
-
-        $parametros         =  array(
-            'SolicitudEventoSignificativo' => array(
-                'codigoAmbiente'            => $codigoAmbiente,
-                'codigoMotivoEvento'        => $codigoMotivoEvento,
-                'codigoPuntoVenta'          => $codigoPuntoVenta,
-                'codigoSistema'             => $codigoSistema,
-                'codigoSucursal'            => $codigoSucursal,
-                'cufd'                      => $cufd,
-                'cufdEvento'                => $cufdEvento,
-                'cuis'                      => $cuis,
-                'descripcion'               => $descripcion,
-                'fechaHoraFinEvento'        => $fechaHoraFinEvento,
-                'fechaHoraInicioEvento'     => $fechaHoraInicioEvento,
-                'nit'                       => $nit
-            )
-        );
-
-        $aoptions = array(
-            'http' => array(
-                'header' => $header,
-                'timeout' => $this->timeout
-            ),
-        );
-
-        $context = stream_context_create($aoptions);
-
-        try {
-            $client = new \SoapClient($wsdl,[
-                'stream_context' => $context,
-                'cache_wsdl' => WSDL_CACHE_NONE,
-                'compression' => SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP | SOAP_COMPRESSION_DEFLATE
-            ]);
-
-            $resultado = $client->registroEventoSignificativo($parametros);
-
-            $data['estado'] = 'success';
-            $data['resultado'] = $resultado;
-        } catch (SoapFault $fault) {
-            $resultado = false;
-            $data['estado'] = 'error';
-            $data['resultado'] = $resultado;
-            $data['msg'] = $fault;
-        }
-        return json_encode($data, JSON_UNESCAPED_UNICODE);
+        return json_decode(json_encode($respuesta->RespuestaListaEventos, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
     }
 
+    /*
     public function recepcionPaqueteFactura(
         $header,
         $url3,

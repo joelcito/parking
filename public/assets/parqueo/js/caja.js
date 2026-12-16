@@ -1,0 +1,428 @@
+$(document).ready(function () {
+
+    const config = window.CajaConfig;
+    let saldoEsperadoCierre = 0;
+
+    if (!config) {
+        console.error('No se encontró la configuración del módulo Caja.');
+        return;
+    }
+
+    const formatoMoneda = (valor) => {
+        return 'Bs ' + Number(valor || 0).toLocaleString('es-BO', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2
+        });
+    };
+
+    function consultarCaja() {
+
+        $('#panel-sin-caja').hide();
+        $('#panel-caja-abierta').hide();
+        $('#btn-cerrar-caja').hide();
+
+        $('#caja-notice')
+            .text('Consultando el estado de caja...')
+            .show();
+
+        $.ajax({
+            url: config.actual,
+            method: 'GET',
+            dataType: 'json',
+
+            success: function (respuesta) {
+
+                $('#caja-notice').hide();
+
+                // No existe una caja abierta.
+                if (!respuesta.caja) {
+                    $('#panel-sin-caja').show();
+                    return;
+                }
+
+                // Existe una caja abierta.
+                const caja = respuesta.caja;
+                const totales = respuesta.totales;
+saldoEsperadoCierre = Number(totales.saldo_esperado || 0);
+                $('#panel-sin-caja').hide();
+                $('#panel-caja-abierta').show();
+                $('#btn-cerrar-caja').show();
+
+                $('#caja-estado').text('Abierta');
+
+                $('#caja-responsable').text(
+                    'Responsable: ' +
+                    (
+                        caja.usuario_apertura?.nombre ||
+                        caja.usuario_apertura?.name ||
+                        '--'
+                    )
+                );
+
+                $('#caja-fondo').text(
+                    formatoMoneda(totales.fondo_inicial)
+                );
+
+                $('#caja-fecha-apertura').text(
+                    caja.fecha_apertura || '--'
+                );
+
+                $('#caja-efectivo').text(
+                    formatoMoneda(totales.efectivo)
+                );
+
+                $('#caja-saldo-esperado').text(
+                    formatoMoneda(totales.saldo_esperado)
+                );
+
+                $('#resumen-efectivo').text(
+                    formatoMoneda(totales.efectivo)
+                );
+
+                $('#resumen-tarjeta').text(
+                    formatoMoneda(totales.tarjeta)
+                );
+
+                $('#resumen-transferencia').text(
+                    formatoMoneda(totales.transferencia)
+                );
+
+                $('#resumen-otros').text(
+                    formatoMoneda(totales.otros)
+                );
+
+                $('#resumen-total').text(
+                    formatoMoneda(totales.total_recaudado)
+                );
+            },
+
+            error: function (xhr) {
+
+                console.error('Error al consultar caja:', xhr.responseText);
+
+                $('#panel-sin-caja').hide();
+                $('#panel-caja-abierta').hide();
+                $('#btn-cerrar-caja').hide();
+
+                $('#caja-notice')
+                    .text('No se pudo consultar el estado de caja.')
+                    .show();
+            }
+        });
+    }
+
+
+    function cargarHistorialCajas() {
+
+    const $tbody = $('#caja-historial-body');
+
+    $.ajax({
+        url: config.historial,
+        method: 'GET',
+        dataType: 'json',
+
+        success: function (respuesta) {
+
+            $tbody.empty();
+
+            if (!respuesta.cajas || respuesta.cajas.length === 0) {
+                $tbody.append(`
+                    <tr>
+                        <td colspan="9" class="text-center">
+                            Todavía no existen cajas registradas.
+                        </td>
+                    </tr>
+                `);
+                return;
+            }
+
+            respuesta.cajas.forEach(function (caja) {
+
+                const responsableApertura =
+                    caja.usuario_apertura?.nombre ||
+                    caja.usuario_apertura?.name ||
+                    '--';
+
+                const responsableCierre =
+                    caja.usuario_cierre?.nombre ||
+                    caja.usuario_cierre?.name ||
+                    '--';
+
+                const fechaApertura = caja.fecha_apertura
+                    ? new Date(caja.fecha_apertura).toLocaleString('es-BO')
+                    : '--';
+
+                const fechaCierre = caja.fecha_cierre
+                    ? new Date(caja.fecha_cierre).toLocaleString('es-BO')
+                    : '--';
+
+                const estado = caja.estado === 'abierta'
+                    ? 'Abierta'
+                    : 'Cerrada';
+
+                const $fila = $('<tr>');
+
+                const columnas = [
+                    fechaApertura,
+                    fechaCierre,
+                    responsableApertura,
+                    responsableCierre,
+                    formatoMoneda(caja.fondo_inicial),
+                    formatoMoneda(caja.total_recaudado),
+                    caja.efectivo_contado !== null
+                        ? formatoMoneda(caja.efectivo_contado)
+                        : '--',
+                    caja.diferencia !== null
+                        ? formatoMoneda(caja.diferencia)
+                        : '--',
+                    estado
+                ];
+
+                columnas.forEach(function (valor) {
+                    $('<td>').text(valor).appendTo($fila);
+                });
+
+                $tbody.append($fila);
+            });
+        },
+
+        error: function (xhr) {
+            console.error('Error al cargar historial:', xhr.responseText);
+
+            $tbody.html(`
+                <tr>
+                    <td colspan="9" class="text-center">
+                        No se pudo cargar el historial de cajas.
+                    </td>
+                </tr>
+            `);
+        }
+    });
+}
+
+   // Abrir modal de cierre.
+$(document).on('click.caja', '#btn-cerrar-caja', function (e) {
+    e.preventDefault();
+
+    const $modal = window.Parqueo.openModal('cash-close');
+
+    if (!$modal) {
+        console.error('No se pudo abrir el modal de cierre.');
+        return;
+    }
+
+    // Consultar los importes actualizados.
+    $.ajax({
+        url: config.actual,
+        method: 'GET',
+        dataType: 'json',
+
+        success: function (respuesta) {
+            if (!respuesta.caja) {
+                Swal.fire('Caja no disponible', 'No existe una caja abierta.', 'warning');
+                window.Parqueo.closeModal();
+                consultarCaja();
+                return;
+            }
+
+            const totales = respuesta.totales;
+
+            $modal.find('#cierre-fondo').text(
+                formatoMoneda(totales.fondo_inicial)
+            );
+
+            $modal.find('#cierre-ingresos').text(
+                formatoMoneda(totales.efectivo)
+            );
+
+            $modal.find('#cierre-saldo-esperado').text(
+                formatoMoneda(totales.saldo_esperado)
+            );
+
+            $modal.find('#cash-count').val('');
+            $modal.find('#cash-note').val('');
+            $modal.find('#cierre-diferencia').text(formatoMoneda(0));
+        },
+
+        error: function (xhr) {
+            console.error('Error al preparar el cierre:', xhr.responseText);
+
+            Swal.fire(
+                'Error',
+                'No se pudieron consultar los importes de la caja.',
+                'error'
+            );
+
+            window.Parqueo.closeModal();
+        }
+    });
+});
+
+// Calcular diferencia mientras se escribe el efectivo contado.
+$(document).on('input.caja', '#cash-count', function () {
+    const efectivoContado = Number($(this).val() || 0);
+    const diferencia = efectivoContado - saldoEsperadoCierre;
+
+    $('#cierre-diferencia').text(formatoMoneda(diferencia));
+});
+
+// Confirmar cierre.
+$(document).on('submit.caja', '#cash-form', function (e) {
+    e.preventDefault();
+
+    const $form = $(this);
+    const boton = $form.find('#btn-confirmar-cierre');
+
+    const datos = {
+        efectivo_contado: $('#cash-count').val(),
+        observaciones_cierre: $('#cash-note').val()
+    };
+
+    Swal.fire({
+        title: '¿Confirmar cierre de caja?',
+        text: 'Una vez cerrada, esta caja no podrá recibir nuevos cobros.',
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonText: 'Sí, cerrar caja',
+        cancelButtonText: 'Cancelar'
+    }).then(function (resultado) {
+
+        if (!resultado.isConfirmed) {
+            return;
+        }
+
+        boton.prop('disabled', true);
+
+        $.ajax({
+            url: config.cerrar,
+            method: 'POST',
+            data: datos,
+            headers: {
+                'X-CSRF-TOKEN': config.csrf
+            },
+
+            success: function (respuesta) {
+                window.Parqueo.closeModal();
+
+                Swal.fire({
+                    icon: 'success',
+                    title: 'Caja cerrada',
+                    text: respuesta.message
+                });
+
+                consultarCaja();
+            },
+
+            error: function (xhr) {
+                let mensaje = 'No se pudo cerrar la caja.';
+
+                if (xhr.responseJSON?.message) {
+                    mensaje = xhr.responseJSON.message;
+                }
+
+                if (xhr.responseJSON?.errors) {
+                    mensaje = Object.values(xhr.responseJSON.errors)
+                        .flat()
+                        .join('\n');
+                }
+
+                Swal.fire({
+                    icon: 'error',
+                    title: 'Error',
+                    text: mensaje
+                });
+            },
+
+            complete: function () {
+                boton.prop('disabled', false);
+            }
+        });
+    });
+});
+    // Apertura de caja.
+    $('#form-abrir-caja').on('submit', function (e) {
+
+        e.preventDefault();
+
+        const boton = $('#btn-abrir-caja');
+
+        const datos = {
+            fondo_inicial: $('#fondo-inicial').val(),
+            observaciones_apertura: $('#observaciones-apertura').val()
+        };
+
+        Swal.fire({
+            title: '¿Abrir caja?',
+            text: 'Se registrará el fondo inicial del turno.',
+            icon: 'question',
+            showCancelButton: true,
+            confirmButtonText: 'Sí, abrir caja',
+            cancelButtonText: 'Cancelar'
+        }).then((resultado) => {
+
+            if (!resultado.isConfirmed) {
+                return;
+            }
+
+            boton.prop('disabled', true);
+
+            $.ajax({
+                url: config.abrir,
+                method: 'POST',
+                data: datos,
+                headers: {
+                    'X-CSRF-TOKEN': config.csrf
+                },
+
+                success: function (respuesta) {
+
+                    Swal.fire({
+                        icon: 'success',
+                        title: 'Caja abierta',
+                        text: respuesta.message
+                    });
+
+                    $('#form-abrir-caja')[0].reset();
+
+                    consultarCaja();
+                },
+
+                error: function (xhr) {
+
+                    let mensaje = 'No se pudo abrir la caja.';
+
+                    if (xhr.responseJSON?.message) {
+                        mensaje = xhr.responseJSON.message;
+                    }
+
+                    if (xhr.responseJSON?.errors) {
+                        mensaje = Object.values(xhr.responseJSON.errors)
+                            .flat()
+                            .join('\n');
+                    }
+
+                    Swal.fire({
+                        icon: 'error',
+                        title: 'Error',
+                        text: mensaje
+                    });
+                },
+
+                complete: function () {
+                    boton.prop('disabled', false);
+                }
+            });
+        });
+    });
+
+    // Consultar caja e historial al cargar la página.
+consultarCaja();
+cargarHistorialCajas();
+
+
+
+
+});
+
+
+

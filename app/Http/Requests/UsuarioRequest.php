@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Usuario;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -12,54 +13,61 @@ class UsuarioRequest extends FormRequest
         return true;
     }
 
-   
-public function rules(): array
-{
-    $usuario = $this->route('usuario');
+    public function rules(): array
+    {
+        $usuario = $this->route('usuario');
 
-    $usuarioId = $usuario instanceof \App\Models\Usuario
-        ? $usuario->id
-        : $usuario;
+        $usuarioId = $usuario instanceof Usuario
+            ? $usuario->id
+            : $usuario;
 
-    return [
-        'rol_id' => [
-            'required',
-            'integer',
-            Rule::exists('roles', 'id')->whereNull('deleted_at'),
-        ],
-        'nombres' => 'required|string|max:255',
-        'ap_paterno' => 'nullable|string|max:255',
-        'ap_materno' => 'nullable|string|max:255',
-        'cedula' => [
-            'nullable',
-            'string',
-            'max:20',
-            Rule::unique('usuarios', 'cedula')
-                ->ignore($usuarioId)
-                ->whereNull('deleted_at'),
-        ],
-        'email' => [
-            'required',
-            'email',
-            'max:255',
-            Rule::unique('usuarios', 'email')
-                ->ignore($usuarioId)
-                ->whereNull('deleted_at'),
-        ],
-        'password' => $this->isMethod('post')
-            ? 'required|string|min:8'
-            : 'nullable|string|min:8',
-        'direccion' => 'nullable|string|max:255',
-        'celular' => 'nullable|string|max:20',
-        'estado' => 'boolean',
-    ];
-}
-
+        return [
+            'rol_id' => [
+                'required',
+                'integer',
+                Rule::exists('roles', 'id')->whereNull('deleted_at'),
+            ],
+            'sucursal_id' => ['nullable', 'required_with:punto_venta_id', 'integer', Rule::exists('sucursales', 'id')->whereNull('deleted_at')],
+            'punto_venta_id' => [
+                'nullable', 'required_with:sucursal_id', 'integer',
+                Rule::exists('punto_ventas', 'id')->whereNull('deleted_at')->where('sucursal_id', $this->integer('sucursal_id')),
+            ],
+            'nombres' => 'required|string|max:255',
+            'ap_paterno' => 'nullable|string|max:255',
+            'ap_materno' => 'nullable|string|max:255',
+            'cedula' => [
+                'nullable',
+                'string',
+                'max:20',
+                Rule::unique('usuarios', 'cedula')
+                    ->ignore($usuarioId)
+                    ->whereNull('deleted_at'),
+            ],
+            'email' => [
+                'required',
+                'email',
+                'max:255',
+                Rule::unique('usuarios', 'email')
+                    ->ignore($usuarioId)
+                    ->whereNull('deleted_at'),
+            ],
+            'password' => $this->isMethod('post')
+                ? 'required|string|min:8'
+                : 'nullable|string|min:8',
+            'direccion' => 'nullable|string|max:255',
+            'celular' => 'nullable|string|max:20',
+            'estado' => 'boolean',
+        ];
+    }
 
     public function messages(): array
     {
         return [
             'rol_id.required' => 'El rol es obligatorio.',
+            'sucursal_id.required_with' => 'Seleccione una sucursal.',
+            'sucursal_id.exists' => 'La sucursal seleccionada no está disponible.',
+            'punto_venta_id.required_with' => 'Seleccione un punto de venta de la sucursal.',
+            'punto_venta_id.exists' => 'El punto de venta no pertenece a la sucursal seleccionada.',
             'rol_id.integer' => 'El rol debe ser un número entero.',
             'rol_id.exists' => 'El rol seleccionado no existe.',
             'nombres.required' => 'El nombre es obligatorio.',

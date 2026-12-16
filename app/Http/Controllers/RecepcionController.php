@@ -245,6 +245,7 @@ public function consultarPorPlaca(Request $request): JsonResponse
             'ya_en_parqueo' => true,
             'reservado' => false,
             'bloqueado' => true,
+            'tipo' => $auto?->tipo,
             'message' => 'Este vehículo ya se encuentra en el parqueo.',
         ]);
     }
@@ -257,6 +258,7 @@ public function consultarPorPlaca(Request $request): JsonResponse
             'ya_en_parqueo' => !$reservado,
             'reservado' => $reservado,
             'bloqueado' => true,
+            'tipo' => $auto?->tipo,
             'espacio' => [
                 'id' => $espacio->id,
                 'codigo' => $espacio->codigo,
@@ -276,6 +278,7 @@ public function consultarPorPlaca(Request $request): JsonResponse
         'ya_en_parqueo' => false,
         'reservado' => false,
         'bloqueado' => false,
+        'tipo' => $auto?->tipo,
         'message' => 'Matrícula disponible para registrar el ingreso.',
     ]);
 }

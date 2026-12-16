@@ -8,12 +8,15 @@
         <div class="notice">
             Verifica los datos del vehículo y el importe antes de confirmar el cobro.
         </div>
-
         <div id="datos-coneccion" role="status"></div>
 
         <div class="receipt-line">
             <span>Placa</span>
             <strong id="charge-plate">—</strong>
+        </div>
+        <div class="receipt-line">
+            <span>Tipo de vehículo</span>
+            <strong id="charge-vehicle-type">—</strong>
         </div>
 
         <div class="receipt-line">
@@ -57,7 +60,7 @@
             > --}}
 
             <div class="receipt-line">
-                <span>Subtotal</span>
+                <span>{{ config('control.VERSION') === 'V3' ? 'Tarifa con IVA' : 'Subtotal' }}</span>
                 <strong id="charge-subtotal">Bs 0,00</strong>
             </div>
 
@@ -71,10 +74,16 @@
                 <strong id="charge-surcharge">Bs 0,00</strong>
             </div>
 
-            <div class="receipt-line" id="charge-iva-line" hidden>
-                <span>IVA (13%)</span>
-                <strong id="charge-iva">Bs 0,00</strong>
-            </div>
+            @if (config('control.VERSION') === 'V3')
+                <div class="receipt-line">
+                    <span>Subtotal sin IVA</span>
+                    <strong id="charge-net">Bs 0,00</strong>
+                </div>
+                <div class="receipt-line" id="charge-iva-line" hidden>
+                    <span>IVA (13%) incluido</span>
+                    <strong id="charge-iva">Bs 0,00</strong>
+                </div>
+            @endif
 
             <div class="receipt-total">
                 <span>Total a pagar</span>
@@ -82,16 +91,35 @@
             </div>
 
             <div class="form-group">
-            <label for="charge-requires-invoice">
-                ¿El cliente requiere factura?
-            </label>
-            <select id="charge-requires-invoice" class="input">
-                <option value="1" selected>Con factura</option>
-                <option value="0">Sin factura</option>
-            </select>
-        </div>
+                <div style="display: flex; align-items: center; flex-wrap: nowrap; gap: 20px;">
+                    <span style="white-space: nowrap; font-weight: 600;">
+                        ¿El cliente requiere factura?
+                    </span>
+                    <label style="display: inline-flex; align-items: center; gap: 6px; margin: 0; white-space: nowrap;">
+                        <input
+                            type="radio"
+                            name="requiere_factura"
+                            id="charge-requires-invoice"
+                            value="1"
+                            checked
+                        >
+                        Con factura
+                    </label>
+                    <label style="display: inline-flex; align-items: center; gap: 6px; margin: 0; white-space: nowrap;">
+                        <input
+                            type="radio"
+                            name="requiere_factura"
+                            value="0"
+                        >
+                        Sin factura
+                    </label>
+
+                </div>
+            </div>
 
         <div id="charge-fiscal-fields">
+            <p id="charge-emission-warning" role="alert" class="alert alert-warning"
+                data-piloto="{{ config('control.VERSION') === 'V3' && (int) config('control.AMBIENTE') === 2 ? '1' : '0' }}" hidden></p>
             <h3>Datos de facturación</h3>
 
             <div class="charge-billing-grid">

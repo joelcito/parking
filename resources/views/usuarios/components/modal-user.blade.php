@@ -10,6 +10,21 @@
             <input type="hidden" name="_method" id="user-method" value="POST">
             <div class="form-grid">
                 <div>
+                    <label for="sucursal_id">Sucursal</label>
+                    <select id="sucursal_id" name="sucursal_id" class="input">
+                        <option value="">Sin sucursal asignada</option>
+                        @foreach ($sucursales as $sucursal)
+                            <option value="{{ $sucursal->id }}">{{ $sucursal->codigo_sucursal }} · {{ $sucursal->nombre }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div>
+                    <label for="punto_venta_id">Punto de venta</label>
+                    <select id="punto_venta_id" name="punto_venta_id" class="input" disabled>
+                        <option value="">Seleccione primero una sucursal</option>
+                    </select>
+                </div>
+                <div>
                     <label for="rol_id">Rol <span class="required">*</span></label>
                     <select id="rol_id" name="rol_id" class="input" required>
                         <option value="">Seleccione un rol</option>

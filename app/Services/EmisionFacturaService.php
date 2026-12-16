@@ -27,6 +27,14 @@ class EmisionFacturaService
      */
     public function emitir(Recepcion $recepcion, array $datos, array|Closure $calculo): array
     {
+        $configuracion = ConfiguracionParqueo::lockForUpdate()->findOrFail(config('control.CONFIGURACION_PARQUEO'));
+        if (! $configuracion->modalidad) {
+            $cufd = app(EventoSignificativoService::class)->cufdActual();
+            $datos['tipo_facturacion'] = 'offline';
+            $datos['cufd_offLine'] = $cufd->id;
+            $datos['uso_cafc'] = 'No';
+            $datos['automatico'] = true;
+        }
         $ruta = 'emisiones/recepcion-'.$recepcion->id.'.json';
         $disco = Storage::disk('local');
         if ($disco->exists($ruta)) {
@@ -38,8 +46,25 @@ class EmisionFacturaService
             if ($anterior['estado'] === 'aceptada' || $anterior['estado'] === 'pendiente_envio') {
                 return $anterior;
             }
+            if ($anterior['estado'] === 'enviando' && ! $configuracion->modalidad) {
+                throw new RuntimeException('Hay una emisión en línea sin confirmar. Verifica su estado al recuperar la conexión.');
+            }
             if ($anterior['estado'] === 'enviando') {
                 $respuesta = $this->consultar($anterior);
+                $resultado = $respuesta['resultado']['RespuestaServicioFacturacion'] ?? [];
+                $mensajes = $resultado['mensajesList'] ?? [];
+                if (($respuesta['estado'] ?? null) === 'success'
+                    && (int) ($resultado['codigoEstado'] ?? 0) === 902
+                    && ($resultado['transaccion'] ?? null) === false
+                    && is_array($mensajes) && $mensajes !== []
+                    && collect(array_is_list($mensajes) ? $mensajes : [$mensajes])->every(
+                        fn (mixed $mensaje): bool => (int) ($mensaje['codigo'] ?? 0) === 924
+                    )) {
+                    $anterior['estado'] = 'rechazada';
+                    $anterior['respuesta'] = $respuesta;
+                    $this->guardar($ruta, $anterior);
+                    throw new RuntimeException('El SIAT confirmó que la factura anterior no existe (902/924). No se registró una nueva factura. Revisa los datos y vuelve a confirmar para emitir.');
+                }
                 if (! $this->estaAceptada($respuesta, true)) {
                     throw new RuntimeException('La emisión anterior tiene respuesta incierta. CUF: '.$anterior['cuf'].'. Verifique su estado en SIAT antes de volver a emitir.');
                 }
@@ -48,6 +73,9 @@ class EmisionFacturaService
                 $this->guardar($ruta, $anterior);
 
                 return $anterior;
+            }
+            if ($anterior['estado'] === 'rechazada') {
+                $this->guardar('emisiones/rechazada-'.$recepcion->id.'-'.$anterior['cuf'].'.json', $anterior);
             }
         }
 
@@ -61,7 +89,7 @@ class EmisionFacturaService
 
         $respuesta = $this->enviar($preparada);
         if (! $this->estaAceptada($respuesta)) {
-            if (($respuesta['estado'] ?? null) === 'success' && (int) ($respuesta['resultado']['RespuestaServicioFacturacion']['codigoEstado'] ?? 0) === 904) {
+            if (($respuesta['estado'] ?? null) === 'success' && in_array((int) ($respuesta['resultado']['RespuestaServicioFacturacion']['codigoEstado'] ?? 0), [902, 904], true)) {
                 $preparada['estado'] = 'rechazada';
                 $preparada['respuesta'] = $respuesta;
                 $this->guardar($ruta, $preparada);
@@ -176,7 +204,10 @@ class EmisionFacturaService
             throw new RuntimeException('El servicio de parqueo no tiene una homologación SIAT sincronizada para este punto de venta.');
         }
         $offline = $datos['tipo_facturacion'] === 'offline';
-        $fecha = $offline
+        if ($offline) {
+            $datos['excepcion'] = $this->xml->requiereExcepcionOffline((int) $datos['tipo_documento']);
+        }
+        $fecha = $offline && empty($datos['automatico'])
             ? Carbon::createFromFormat('Y-m-d H:i', $datos['fecha_emision_offLine'].' '.$datos['hora_emision_offLine'], 'America/La_Paz')->startOfMinute()
             : now('America/La_Paz');
         $cufd = Cufd::query()->where('sucursal_id', $sucursal->id)->where('punto_venta_id', $puntoVenta->id)
@@ -188,7 +219,8 @@ class EmisionFacturaService
             throw new RuntimeException('No existe un CUFD válido para la fecha, sucursal y punto de venta indicados. Abra nuevamente el formulario para actualizarlo.');
         }
         $cuis = Cuis::findOrFail($cufd->cuis_id);
-        if ((int) $cuis->punto_venta_id !== (int) $puntoVenta->id || (int) $cuis->sucursal_id !== (int) $sucursal->id || Carbon::parse($cuis->fechaVigencia)->lt($fecha)) {
+        if ($cuis->version !== $version || (int) $cuis->codigo_ambiente !== (int) $cufd->codigo_ambiente
+            || (int) $cuis->punto_venta_id !== (int) $puntoVenta->id || (int) $cuis->sucursal_id !== (int) $sucursal->id || Carbon::parse($cuis->fechaVigencia)->lt($fecha)) {
             throw new RuntimeException('El CUIS asociado no es válido para esta emisión.');
         }
         if ($version === 'V3' && blank($cufd->codigo_interno)) {
@@ -217,12 +249,26 @@ class EmisionFacturaService
                 throw new RuntimeException('No se pudo validar el NIT. Revise el documento o la excepción autorizada.');
             }
         }
+        $montos = new ImportesFactura($calculo['subtotal'], $calculo['multa'], $calculo['descuento'], $version);
+        if ($aviso = $montos->avisoEmision()) {
+            $pruebaConfirmada = $version === 'V3' && ! $offline && (int) config('control.AMBIENTE') === 2
+                && in_array($montos->total, [5.0, 7.0], true)
+                && (float) ($datos['prueba_redondeo'] ?? 0) === $montos->total
+                && parse_url($this->urlFacturacion(), PHP_URL_HOST) === 'pilotosiatservicios.impuestos.gob.bo';
+            if (! $pruebaConfirmada) {
+                throw new RuntimeException($aviso);
+            }
+        }
         $numero = $usaCafc ? (int) $datos['numero_factura_cafc'] : $this->siguienteNumero($sucursal->id, $puntoVenta->id, $version);
         if ($usaCafc && Factura::withTrashed()->where('sucursal_id', $sucursal->id)->where('punto_venta_id', $puntoVenta->id)
             ->where('codigo_ambiente', config('control.AMBIENTE'))->where('version', $version)->where('cafc', $configuracion->codigo_cafc)->where('numero_fiscal', $numero)->exists()) {
             throw new RuntimeException('El número de factura CAFC ya fue utilizado.');
         }
         $cuf = $this->xml->generarCuf((string) $configuracion->nit, $fecha->format('Y-m-d\TH:i:s.v'), (int) $sucursal->codigo_sucursal, $offline ? 2 : 1, $numero, (int) $puntoVenta->codigoPuntoVenta, $cufd->codigo_control);
+        $complemento = (int) $datos['tipo_documento'] === 1 ? ($datos['complemento'] ?? null) : null;
+        if ($version === 'V3' && blank($complemento)) {
+            $complemento = '0';
+        }
         $cabecera = [
             'nitEmisor' => $configuracion->nit, 'razonSocialEmisor' => $configuracion->razon_social,
             'municipio' => $sucursal->municipio, 'telefono' => $sucursal->celular,
@@ -233,21 +279,18 @@ class EmisionFacturaService
             'nombreRazonSocial' => $datos['razon_social_cliente'],
             'codigoTipoDocumentoIdentidad' => (int) $datos['tipo_documento'],
             'numeroDocumento' => $datos['nit_cliente'],
-            'complemento' => (int) $datos['tipo_documento'] === 1 ? ($datos['complemento'] ?? null) : null,
+            'complemento' => $complemento,
             'codigoCliente' => $datos['nit_cliente'],
             'codigoMetodoPago' => $this->codigoMetodoPago($datos['metodo_pago']),
             'numeroTarjeta' => $datos['numero_tarjeta'] ?? null,
         ];
-        $base = round($calculo['subtotal'] + $calculo['multa'], 2);
-        $neto = round($base - $calculo['descuento'], 2);
-        $iva = $version === 'V3' ? round($neto * 0.13, 2) : 0.0;
-        $total = round($neto + $iva, 2);
+        $total = $montos->total;
         $importes = $version === 'V3'
-            ? ['subTotalNeto' => $this->decimal($base), 'totalPrecioNeto' => $this->decimal($neto), 'iva' => $this->decimal($iva), 'montoaPagar' => $this->decimal($total)]
+            ? ['subTotalNeto' => $this->decimal($montos->subtotalNeto), 'totalPrecioNeto' => $this->decimal($montos->neto), 'iva' => $this->decimal($montos->iva), 'montoaPagar' => $this->decimal($total)]
             : ['montoTotal' => $this->decimal($total), 'montoTotalSujetoIva' => $this->decimal($total)];
         $cabecera = array_merge($cabecera, $importes, [
             'codigoMoneda' => 1, 'tipoCambio' => 1, 'montoTotalMoneda' => $this->decimal($total),
-            'montoGiftCard' => null, 'descuentoAdicional' => $this->decimal($calculo['descuento']),
+            'montoGiftCard' => null, 'descuentoAdicional' => $this->decimal($montos->descuentoNeto),
             'codigoExcepcion' => ! empty($datos['excepcion']) ? 1 : 0,
         ]);
         if ($version === 'V2') {
@@ -260,8 +303,17 @@ class EmisionFacturaService
         }
         $cabecera['codigoDocumentoSector'] = 1;
         $detalles = [];
-        foreach ([['PARQUEO', 'Servicio de estacionamiento - placa '.$recepcion->auto->placa, $calculo['subtotal']], ['TICKET', 'Recargo por ticket extraviado', $calculo['multa']]] as [$codigoProducto, $descripcion, $importe]) {
-            if ($importe <= 0 && $codigoProducto === 'TICKET') {
+        $cobro = $calculo['cobro'] ?? [];
+        $desde = (int) ($cobro['desde_minutos'] ?? 0);
+        $hasta = (int) ($cobro['hasta_minutos'] ?? 0);
+        $descripcionParqueo = 'Servicio de estacionamiento - placa '.$recepcion->auto->placa;
+        if (($cobro['dias_completos'] ?? 0) === 0 && $hasta > $desde) {
+            $descripcionParqueo = $desde % 60 === 0 && $hasta % 60 === 0
+                ? sprintf('%d-%d HORAS', intdiv($desde, 60), intdiv($hasta, 60))
+                : sprintf('%d:%02d-%d:%02d HORAS', intdiv($desde, 60), $desde % 60, intdiv($hasta, 60), $hasta % 60);
+        }
+        foreach ([['PARQUEO', $descripcionParqueo, $montos->subtotalNeto - $montos->multaNeta], ['TICKET', 'Recargo por ticket extraviado', $montos->multaNeta]] as [$codigoProducto, $descripcion, $importe]) {
+            if ($importe <= 0 && ($codigoProducto === 'TICKET' || ($version === 'V3' && $montos->multaNeta > 0))) {
                 continue;
             }
             $detalles[] = [
@@ -274,7 +326,7 @@ class EmisionFacturaService
                 'numeroSerie' => null, 'numeroImei' => null,
             ];
         }
-        $calculo['iva'] = $iva;
+        $calculo['iva'] = round($montos->iva, 2);
         $calculo['monto_total'] = $total;
 
         return [

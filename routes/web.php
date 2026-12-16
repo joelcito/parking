@@ -8,6 +8,8 @@ use App\Http\Controllers\ConfiguracionCobroController;
 use App\Http\Controllers\ConfiguracionParqueoController;
 use App\Http\Controllers\EspacioController;
 use App\Http\Controllers\EstadoFacturaController;
+use App\Http\Controllers\EventoSignificativoController;
+use App\Http\Controllers\HistorialController;
 use App\Http\Controllers\ImpresionFacturaController;
 use App\Http\Controllers\ParkingController;
 use App\Http\Controllers\PersonaController;
@@ -20,7 +22,7 @@ use App\Http\Controllers\TarifarioController;
 use App\Http\Controllers\UsuarioController;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
-use App\Http\Controllers\HistorialController;
+use App\Http\Controllers\CajaController;
 
 Auth::routes([
     'register' => false,
@@ -35,18 +37,30 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/parqueo/facturas/{factura}/revertir', [EstadoFacturaController::class, 'revertir'])->name('facturas.revertir');
     Route::get('/parqueo/facturas/{factura}/verificar', [ImpresionFacturaController::class, 'verificar'])->name('facturas.verificar');
     Route::get('/parqueo/facturas/{factura}/imprimir/{formato}', [ImpresionFacturaController::class, 'mostrar'])->whereIn('formato', ['carta', 'rollo'])->name('facturas.imprimir');
-Route::get(
-    '/parqueo/facturas/{factura}/preparar-emision',
-    [CobroController::class, 'prepararEmisionFactura']
-)->name('facturas.preparar-emision');
+    Route::get(
+        '/parqueo/facturas/{factura}/preparar-emision',
+        [CobroController::class, 'prepararEmisionFactura']
+    )->name('facturas.preparar-emision');
 
     // Facturas pendientes de emisión
     Route::get('/parqueo/facturas/pendientes', [CobroController::class, 'facturasPendientes'])->name('facturas.pendientes');
     Route::post('/parqueo/facturas/{factura}/emitir', [CobroController::class, 'emitirFacturaPendiente'])->name('facturas.emitir-pendiente');
 
-
     Route::redirect('/', '/parqueo/recepcion');
     Route::redirect('/home', '/parqueo/recepcion')->name('home');
+
+    // Configuración de impresora QZ Tray
+Route::get('/parqueo/configuracion-impresora', function () {
+    return response()->json([
+        'host' => config('qz.host'),
+        'port' => config('qz.port'),
+        'ssl' => config('qz.ssl'),
+        'impresora' => config('qz.printer'),
+        'ancho' => config('qz.width'),
+    ]);
+})->name('parqueo.impresora.configuracion');
+
+
 
     // Usuarios
     Route::middleware('permiso:gestionar_usuarios')->group(function () {
@@ -103,6 +117,15 @@ Route::get(
             Route::get('/listado', 'listado')->name('listado');
             Route::post('/ajaxListado/{catalogo}', 'ajaxListado')->name('ajaxListado');
             Route::post('/sincronizar/{catalogo}', 'sincronizar')->name('sincronizar');
+        });
+
+    Route::prefix('evento-significativo')->name('evento_significativo.')->middleware('permiso:gestionar_configuracion')
+        ->controller(EventoSignificativoController::class)->group(function (): void {
+            Route::get('/listado', 'listado')->name('listado');
+            Route::post('/ajaxListado', 'ajaxListado')->name('ajaxListado');
+            Route::post('/guardar', 'guardar')->name('guardar');
+            Route::post('/registrar/{id}', 'registrar')->whereNumber('id')->name('registrar');
+            Route::delete('/eliminar/{id}', 'eliminar')->whereNumber('id')->name('eliminar');
         });
 
     // Pisos y espacios
@@ -201,10 +224,27 @@ Route::get(
             Route::patch('/{recepcion}/salir-sin-cobro-tolerancia', 'cancelarDentroTolerancia')->name('salida.sin-cobro-tolerancia');
         });
 
-       // Datos del historial de parqueo
-Route::get(
-    '/parqueo/historial/datos',
-    [HistorialController::class, 'index']
-)->name('parqueo.historial.datos');
+
+        // Caja
+        Route::get('/caja', [CajaController::class, 'index'])
+            ->name('caja.index');
+
+        Route::get('/caja/actual', [CajaController::class, 'actual'])
+            ->name('caja.actual');
+
+        Route::post('/caja/abrir', [CajaController::class, 'abrir'])
+            ->name('caja.abrir');
+        
+        Route::post('/caja/cerrar', [CajaController::class, 'cerrar'])
+        ->name('caja.cerrar');
+        Route::get('/caja/historial', [CajaController::class, 'historial'])
+        ->name('caja.historial');
+
+
+    // Datos del historial de parqueo
+    Route::get(
+        '/parqueo/historial/datos',
+        [HistorialController::class, 'index']
+    )->name('parqueo.historial.datos');
 
 });

@@ -33,6 +33,21 @@ let facturaPendienteActual = null;
             });
         }
 
+        function mostrarImportes(datos) {
+            $('#charge-emission-warning').text(datos.aviso_emision || '').prop('hidden', !datos.aviso_emision)
+                .data('importe', Number(datos.monto_total));
+            $('#charge-subtotal').text(formatoMoneda(datos.subtotal));
+            $('#charge-discount-display').text(formatoMoneda(datos.descuento));
+            $('#charge-surcharge').text(formatoMoneda(datos.multa));
+            $('#charge-total').text(formatoMoneda(datos.monto_total));
+            const total = Number(datos.monto_total);
+            const iva = Number(datos.iva || 0);
+            const neto = Number(datos.precio_neto ?? (total - iva));
+            $('#charge-net').text(formatoMoneda(neto));
+            $('#charge-iva-line').prop('hidden', !Number(datos.iva));
+            $('#charge-iva').text(formatoMoneda(datos.iva));
+        }
+
         function formatoDuracion(minutos) {
             minutos = Number(minutos || 0);
             const horas = Math.floor(minutos / 60);
@@ -87,7 +102,12 @@ function imprimirComprobanteSalida(datos) {
 
 
 
-        
+function fechaOrdenable(fecha) {
+    const [dia, mes, resto] = fecha.split('/');
+    const [anio, hora] = resto.split(' ');
+
+    return `${anio}-${mes}-${dia} ${hora}`;
+}
 
 function mostrarRecepciones(recepciones) {
     const $tbody = $('#charges-tbody');
@@ -123,7 +143,8 @@ function mostrarRecepciones(recepciones) {
             accion = esCliente
                 ? `
                     <button type="button" class="text-button btn-charge"
-                            data-charge="${recepcion.id}">
+                            data-charge="${recepcion.id}"
+                            data-tipo="${recepcion.tipo || ''}">
                         <i class="fas fa-wallet"></i>
                         <span>Cobrar</span>
                     </button>
@@ -173,7 +194,9 @@ function mostrarRecepciones(recepciones) {
                     <span style="color:#b7bec8"> / </span>
                     ${escaparHtml(recepcion.espacio)}
                 </td>
-                <td>${escaparHtml(recepcion.fecha_hora_ingreso)}</td>
+                <td data-order="${fechaOrdenable(recepcion.fecha_hora_ingreso)}">
+                    ${escaparHtml(recepcion.fecha_hora_ingreso)}
+                </td>
                 <td>TK-${escaparHtml(recepcion.numero_ticket)}</td>
                 <td>
                     <span class="badge">${escaparHtml(estadoTexto)}</span>
@@ -206,6 +229,7 @@ function mostrarRecepciones(recepciones) {
         mostrarRecepciones(response.recepciones || []);
 
         window.Parqueo.initWidgets($tabla.closest('.table-wrap'));
+        $tabla.DataTable().order([[2, 'desc']]).draw();
 
     })
     .fail(mostrarErrores);
@@ -217,10 +241,12 @@ function mostrarRecepciones(recepciones) {
             $('#charge-surcharge').text(formatoMoneda(0));
             $('#charge-total').text(formatoMoneda(0));
             $('#charge-iva-line').prop('hidden', true);
+            $('#charge-net').text(formatoMoneda(0));
+            $('#charge-emission-warning').empty().prop('hidden', true);
             $('#charge-iva').text(formatoMoneda(0));
         }
 
-        
+
 function prepararBotonSalidaTolerancia() {
     // Evitar botones duplicados.
     $('#charge-exit-tolerance').remove();
@@ -282,7 +308,7 @@ function prepararBotonSalidaTolerancia() {
                 url: urls.calcular(recepcionActual),
                 method: 'GET',
                data: {
-                    requiere_factura: $('#charge-requires-invoice').val() || 1,
+                    requiere_factura: $('input[name="requiere_factura"]:checked').val() || 1,
                     ticket_perdido: ticketPerdido ? 1 : 0,
                     descuento: descuento,
                     tipo_facturacion: $('#charge-emission').val() || 'online'
@@ -327,12 +353,7 @@ function prepararBotonSalidaTolerancia() {
                         formatoDuracion(datos.minutos_estancia)
                     );
 
-                    $('#charge-subtotal').text(formatoMoneda(datos.subtotal));
-                    $('#charge-discount-display').text(formatoMoneda(datos.descuento));
-                    $('#charge-surcharge').text(formatoMoneda(datos.multa));
-                    $('#charge-total').text(formatoMoneda(datos.monto_total));
-                    $('#charge-iva-line').prop('hidden', !Number(datos.iva));
-                    $('#charge-iva').text(formatoMoneda(datos.iva));
+                    mostrarImportes(datos);
 
                     calculoValido = true;
                 })
@@ -401,7 +422,7 @@ if (modoFormulario === 'cobro') {
             $('#charge-card-section').prop('hidden', !tarjeta);
             $('#charge-card-number').prop('disabled', !tarjeta).prop('required', tarjeta);
         });
-        $(document).on('change', '#charge-requires-invoice', function () {
+        $(document).on('change', 'input[name="requiere_factura"]', function () {
     const requiereFactura = $(this).val() === '1';
 
     $('#charge-fiscal-fields').prop('hidden', !requiereFactura);
@@ -470,6 +491,13 @@ if (modoFormulario === 'cobro') {
                 return;
             }
 
+            const automatico = Boolean(facturacion.offlineConfigurado);
+            if (automatico) {
+                $('#charge-emission').val('offline');
+                $('#charge-offline-section').prop('hidden', true).prop('disabled', true);
+                $('#charge-use-cafc').val('No');
+            }
+            $('#charge-emission').prop('disabled', automatico);
             cargarCatalogo('#charge-document-type', facturacion.tipoDocumento, 5);
             cargarCatalogo('#payment', facturacion.tipoMetodoPago, 1);
             $('#payment').trigger('change');
@@ -486,6 +514,10 @@ if (modoFormulario === 'cobro') {
                 $(this).prop('disabled', this.value !== '1' && this.value !== '');
             });
 
+            if (automatico) {
+                $estado.append($('<span>').addClass('badge').text('Fuera de línea · Envío desde Eventos significativos'));
+                return;
+            }
             if (facturacion.cuis === null) {
                 $estado.append($('<span>').addClass('badge red').text('No existe un CUIS vigente para este usuario.'));
                 return;
@@ -528,7 +560,7 @@ if (modoFormulario === 'cobro') {
             $('#charge-submit-button').text('Confirmar cobro');
             $('#charge-factura-id').val('');
 
-            $('#charge-requires-invoice').prop('disabled', false);
+            $('input[name="requiere_factura"]').prop('disabled', false);
             $('#charge-ticket-lost').prop('disabled', false);
             $('#payment').prop('disabled', false);
             calculoValido = false;
@@ -559,16 +591,28 @@ if (modoFormulario === 'cobro') {
                     dropdownParent: $('body')
                 });
             });
-                        
+
 
             $form[0].reset();
-            $('#charge-requires-invoice').val('1').trigger('change');
             reiniciarVerificacionNit();
             actualizarDocumento();
             $('#charge-offline-section').prop('hidden', true).prop('disabled', true);
             $('#payment').trigger('change');
             const $fila = $(this).closest('tr');
+
+            // Obtener y mostrar el tipo de vehículo.
+            const tipoVehiculo = $(this).data('tipo');
+
+            $('#charge-vehicle-type').text(
+                tipoVehiculo === 'motocicleta'
+                    ? 'Motocicleta'
+                    : tipoVehiculo === 'vehiculo'
+                        ? 'Automóvil'
+                        : '—'
+            );
+
             $('#charge-recepcion-id').val(recepcionActual);
+
             $('#charge-plate').text(
                 $fila.find('.plate').text().trim() || '—'
             );
@@ -580,7 +624,9 @@ if (modoFormulario === 'cobro') {
             );
 
             limpiarImportes();
-            consultarImporte();
+            $('input[name="requiere_factura"][value="1"]')
+            .prop('checked', true)
+            .trigger('change');
 
         });
         $(document).on(
@@ -594,7 +640,21 @@ $(document).on('submit', '#charge-form', function (event) {
     $form = $(this);
     event.preventDefault();
 
-    // MODO: EMITIR UNA FACTURA DE UN COBRO YA PAGADO.
+    const $aviso = $('#charge-emission-warning');
+    const avisoEmision = $aviso.text();
+    let pruebaRedondeo = null;
+    // if (avisoEmision && (modoFormulario === 'emision' || $('#charge-requires-invoice').val() === '1')) {
+    //     const importe = $aviso.data('importe');
+    //     if ($aviso.attr('data-piloto') !== '1' || $('#charge-emission').val() !== 'online' || ![5, 7].includes(importe)) {
+    //         notify(avisoEmision, 'warning');
+    //         return;
+    //     }
+    //     if (!window.confirm(avisoEmision + '\n\n¿Probar este total en el piloto del SIAT? Si se acepta, se registrará la factura en el sistema.')) {
+    //         return;
+    //     }
+    //     pruebaRedondeo = importe;
+    // }
+
     if (modoFormulario === 'emision') {
         if (!facturaPendienteActual) {
             notify('No se identificó la factura pendiente.', 'error');
@@ -633,6 +693,7 @@ $(document).on('submit', '#charge-form', function (event) {
             tipo_documento: $('#charge-document-type').val(),
             tipo_moneda: $('#charge-currency').val(),
             complemento: $('#charge-complement').val() || '',
+            prueba_redondeo: pruebaRedondeo,
             excepcion: $('#charge-exception').is(':checked') ? 1 : 0,
             tipo_facturacion: $('#charge-emission').val(),
             fecha_emision_offLine: $('#charge-offline-date').val(),
@@ -705,8 +766,8 @@ $(document).on('submit', '#charge-form', function (event) {
     }
 
 
-    const requiereFactura =
-        $('#charge-requires-invoice').val() === '1';
+   const requiereFactura =
+    $('input[name="requiere_factura"]:checked').val() === '1';
 
     if (!recepcionActual) {
         notify('No se identificó la recepción que se desea cobrar.', 'error');
@@ -762,6 +823,7 @@ $(document).on('submit', '#charge-form', function (event) {
             tipo_documento: $('#charge-document-type').val(),
             tipo_moneda: $('#charge-currency').val(),
             complemento: $('#charge-complement').val(),
+            prueba_redondeo: pruebaRedondeo,
             excepcion: $('#charge-exception').is(':checked') ? 1 : 0,
             tipo_facturacion: $('#charge-emission').val(),
             fecha_emision_offLine: $('#charge-offline-date').val(),
@@ -846,7 +908,7 @@ if (!requiereFactura) {
         });
 });
 
-       
+
 
 
 $(document).on('click', '[data-emit-invoice]', function () {
@@ -956,12 +1018,7 @@ $(document).on('click', '[data-emit-invoice]', function () {
                             formatoDuracion(datos.minutos_estancia)
                         );
 
-                        $('#charge-subtotal').text(formatoMoneda(datos.subtotal));
-                        $('#charge-discount-display').text(formatoMoneda(datos.descuento));
-                        $('#charge-surcharge').text(formatoMoneda(datos.multa));
-                        $('#charge-total').text(formatoMoneda(datos.monto_total));
-                        $('#charge-iva-line').prop('hidden', !Number(datos.iva));
-                        $('#charge-iva').text(formatoMoneda(datos.iva));
+                        mostrarImportes(datos);
 
                         datosFacturacion(datos.facturacion);
 
@@ -992,7 +1049,12 @@ $(document).on('click', '[data-emit-invoice]', function () {
                         $('#charge-fiscal-fields').prop('hidden', false);
                         $('#charge-fiscal-fields').find(':input').prop('disabled', false);
 
-                        $('#charge-emission').val('online').trigger('change');
+                        if (datos.facturacion?.offlineConfigurado) {
+                            $('#charge-emission').val('offline').prop('disabled', true);
+                            $('#charge-offline-section').prop('hidden', true).prop('disabled', true);
+                        } else {
+                            $('#charge-emission').val('online').trigger('change');
+                        }
 
                         // La consulta de importe no se ejecuta en modo emisión.
                         calculoValido = true;

@@ -1,10 +1,38 @@
 (function (window) {
     'use strict';
 
-    const CONFIG = {
-        impresora: 'KP-IMBO',
-        ancho: '58mm'
-    };
+    let CONFIG = {
+    host: 'localhost',
+    port: 8181,
+    ssl: false,
+    impresora: 'KP-IMBO',
+    ancho: '58mm'
+};
+
+let configuracionCargada = null;
+
+async function cargarConfiguracion() {
+    if (!configuracionCargada) {
+        configuracionCargada = fetch('/parqueo/configuracion-impresora')
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error('No se pudo cargar la configuración de impresión.');
+                }
+
+                return response.json();
+            })
+            .then(data => {
+                CONFIG = data;
+                return CONFIG;
+            })
+            .catch(error => {
+                configuracionCargada = null;
+                throw error;
+            });
+    }
+
+    return configuracionCargada;
+}
 
     let conexion = null;
 
@@ -29,8 +57,14 @@
         return true;
     }
 
+    // Primero obtenemos la configuración desde Laravel.
+    await cargarConfiguracion();
+
     if (!conexion) {
         conexion = window.qz.websocket.connect({
+            host: CONFIG.host,
+            port: CONFIG.port,
+            usingSecure: CONFIG.ssl,
             retries: 3,
             delay: 1
         })

@@ -106,8 +106,7 @@
             </div>
         </div>
 
-        {{-- TABLA --}}
-        {{-- TABLA --}}
+      
 <div class="table-wrap">
     <table id="history-table" data-datatable aria-label="Historial de parqueo">
         <thead>

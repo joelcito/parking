@@ -598,6 +598,18 @@
     font-size: 8px;
 }
 
+.badge-success{
+    background-color: rgb(131, 252, 116);
+}
+.badge-warning{
+    background-color: rgb(243, 252, 116);
+}
+
+.badge-info{
+    background-color: rgb(141, 116, 252);
+    color: white;
+}
+
 /* Impresión térmica */
 @media print {
     .ticket-salida-print {

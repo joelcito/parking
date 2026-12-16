@@ -74,8 +74,6 @@
     <main class="documento documento-{{ strtolower($version ?? 'interno') }}">
         @if ($interno)
             <div class="aviso">COMPROBANTE INTERNO · SIN VALIDEZ FISCAL</div>
-        @elseif ((int) $factura->codigo_ambiente === 2)
-            <div class="aviso">DOCUMENTO DE PRUEBA · SIN VALIDEZ FISCAL</div>
         @endif
         @if ($factura->estado === 'anulada')<div class="aviso">ANULADA</div>@endif
         <header>

@@ -41,14 +41,15 @@ class FacturaService
     private function calcularTarifaCompleta(
         string $tipoVehiculo,
         int $minutos,
-        ConfiguracionCobro $configuracion
+        ConfiguracionCobro $configuracion,
+        bool $dentroTolerancia
     ): array {
         if ($minutos < 0) {
             throw new \Exception('Los minutos de estancia no son válidos.');
         }
 
         $minutosPorDia = 1440;
-        $minutosTolerancia = (int) $configuracion->minutos_tolerancia;
+        $minutos = max(1, $minutos);
 
         $tarifas = $this->tarifarioService
             ->listarActivosPorTipo($tipoVehiculo)
@@ -61,97 +62,98 @@ class FacturaService
             );
         }
 
-            $primeraTarifa = $tarifas->first();
+        $primeraTarifa = $tarifas->first();
         $minutosPorBloqueAdicional =
             (int) $primeraTarifa->hasta_minutos
             - (int) $primeraTarifa->desde_minutos;
 
-    if ($minutosPorBloqueAdicional <= 0) {
-        throw new \Exception(
-            "La duración de la primera tarifa de {$tipoVehiculo} no es válida."
-        );
-    }
-    if ($minutos <= $minutosTolerancia) {
-        return [
-            'minutos_cobrados' => 0,
-            'dias_completos' => 0,
-            'minutos_restantes' => 0,
-            'bloques_adicionales' => 0,
-            'minutos_por_bloque' => $minutosPorBloqueAdicional,
-            'monto_diario' => 0,
-            'tarifa_restante' => null,
-            'monto_restante' => 0,
-            'subtotal' => 0,
-            'desde_minutos' => 0,
-            'hasta_minutos' => 0,
-            'precio' => 0,
-        ];
-    }
-
-    $diasCompletos = intdiv($minutos, $minutosPorDia);
-    $minutosRestantes = $minutos % $minutosPorDia;
-    $buscarTarifa = function (int $minutosEvaluados) use ($tarifas) {
-        foreach ($tarifas as $tarifa) {
-            if (
-                $minutosEvaluados >= (int) $tarifa->desde_minutos &&
-                $minutosEvaluados <= (int) $tarifa->hasta_minutos
-            ) {
-                return $tarifa;
-            }
+        if ($minutosPorBloqueAdicional <= 0) {
+            throw new \Exception(
+                "La duración de la primera tarifa de {$tipoVehiculo} no es válida."
+            );
         }
+        if ($dentroTolerancia) {
+            return [
+                'minutos_cobrados' => 0,
+                'dias_completos' => 0,
+                'minutos_restantes' => 0,
+                'bloques_adicionales' => 0,
+                'minutos_por_bloque' => $minutosPorBloqueAdicional,
+                'monto_diario' => 0,
+                'tarifa_restante' => null,
+                'monto_restante' => 0,
+                'subtotal' => 0,
+                'desde_minutos' => 0,
+                'hasta_minutos' => 0,
+                'precio' => 0,
+            ];
+        }
+
+        $diasCompletos = intdiv($minutos, $minutosPorDia);
+        $minutosRestantes = $minutos % $minutosPorDia;
+        $buscarTarifa = function (int $minutosEvaluados) use ($tarifas) {
+            foreach ($tarifas as $tarifa) {
+                if (
+                    $minutosEvaluados >= (int) $tarifa->desde_minutos &&
+                    $minutosEvaluados <= (int) $tarifa->hasta_minutos
+                ) {
+                    return $tarifa;
+                }
+            }
 
             return null;
         };
 
-$tarifaDiaria = (float) $configuracion->tarifa_diaria;
-    if ($diasCompletos > 0 && $tarifaDiaria <= 0) {
-        throw new \Exception(
-            "La tarifa diaria configurada para {$tipoVehiculo} no es válida."
-        );
-    }
-
-    $montoDiario = $diasCompletos * $tarifaDiaria;
-    $tarifaRestante = null;
-    $montoRestante = 0;
-    $bloquesAdicionales = 0;
-
-    if ($minutosRestantes > 0) {
-        if ($diasCompletos > 0) {
-            $tarifaRestante = $primeraTarifa;
-            $bloquesAdicionales = (int) ceil(
-                $minutosRestantes / $minutosPorBloqueAdicional
+        $tarifaDiaria = (float) $configuracion->tarifa_diaria;
+        if ($diasCompletos > 0 && $tarifaDiaria <= 0) {
+            throw new \Exception(
+                "La tarifa diaria configurada para {$tipoVehiculo} no es válida."
             );
-
-            $montoRestante = $bloquesAdicionales
-                * (float) $tarifaRestante->precio;
-        } else {
-            $tarifaRestante = $buscarTarifa($minutosRestantes);
-            if (! $tarifaRestante) {
-                throw new \Exception(
-                    "No existe tarifa aplicable para {$tipoVehiculo} "
-                    ."con {$minutosRestantes} minutos."
-                );
-            }
-            $montoRestante = (float) $tarifaRestante->precio;
         }
-    }
 
-    $subtotal = round($montoDiario + $montoRestante, 2);
-    return [
-        'minutos_cobrados' => $minutos,
-        'dias_completos' => $diasCompletos,
-        'minutos_restantes' => $minutosRestantes,
-        'bloques_adicionales' => $bloquesAdicionales,
-        'minutos_por_bloque' => $minutosPorBloqueAdicional,
-        'monto_diario' => round($montoDiario, 2),
-        'tarifa_restante' => $tarifaRestante,
-        'monto_restante' => round($montoRestante, 2),
-        'subtotal' => $subtotal,
-        'desde_minutos' => $tarifaRestante?->desde_minutos ?? 0,
-        'hasta_minutos' => $tarifaRestante?->hasta_minutos ?? 0,
-        'precio' => $subtotal,
-    ];
-}
+        $montoDiario = $diasCompletos * $tarifaDiaria;
+        $tarifaRestante = null;
+        $montoRestante = 0;
+        $bloquesAdicionales = 0;
+
+        if ($minutosRestantes > 0) {
+            if ($diasCompletos > 0) {
+                $tarifaRestante = $primeraTarifa;
+                $bloquesAdicionales = (int) ceil(
+                    $minutosRestantes / $minutosPorBloqueAdicional
+                );
+
+                $montoRestante = $bloquesAdicionales
+                    * (float) $tarifaRestante->precio;
+            } else {
+                $tarifaRestante = $buscarTarifa($minutosRestantes);
+                if (! $tarifaRestante) {
+                    throw new \Exception(
+                        "No existe tarifa aplicable para {$tipoVehiculo} "
+                        ."con {$minutosRestantes} minutos."
+                    );
+                }
+                $montoRestante = (float) $tarifaRestante->precio;
+            }
+        }
+
+        $subtotal = round($montoDiario + $montoRestante, 2);
+
+        return [
+            'minutos_cobrados' => $minutos,
+            'dias_completos' => $diasCompletos,
+            'minutos_restantes' => $minutosRestantes,
+            'bloques_adicionales' => $bloquesAdicionales,
+            'minutos_por_bloque' => $minutosPorBloqueAdicional,
+            'monto_diario' => round($montoDiario, 2),
+            'tarifa_restante' => $tarifaRestante,
+            'monto_restante' => round($montoRestante, 2),
+            'subtotal' => $subtotal,
+            'desde_minutos' => $tarifaRestante?->desde_minutos ?? 0,
+            'hasta_minutos' => $tarifaRestante?->hasta_minutos ?? 0,
+            'precio' => $subtotal,
+        ];
+    }
 
     public function listar(): Collection
     {
@@ -204,38 +206,37 @@ $tarifaDiaria = (float) $configuracion->tarifa_diaria;
             throw new \Exception('No se encontró el vehículo de la recepción.');
         }
 
-    if ($auto->categoria_parqueo !== 'cliente') {
-        throw new \Exception(
-            'Solo los vehículos de clientes generan cobros y facturas.'
-        );
-    }
+        if ($auto->categoria_parqueo !== 'cliente') {
+            throw new \Exception(
+                'Solo los vehículos de clientes generan cobros y facturas.'
+            );
+        }
 
-    // Obtener la duración real de la estancia.
-    if ($recepcion->estado === 'activo') {
-        $minutos = (int) Carbon::parse(
-            $recepcion->fecha_hora_ingreso
-        )->diffInMinutes(now());
-    } else {
-        $minutos = $this->recepcionService
-            ->calcularMinutosEstancia($recepcion);
-    }
+        $fin = $recepcion->estado === 'activo' ? now() : $recepcion->fecha_hora_salida;
+        if (! $fin) {
+            throw new \RuntimeException('La recepción no tiene fecha de salida.');
+        }
 
-    $configuracion = $this->obtenerConfiguracionCobro($auto->tipo);
-    if ($ticketPerdido) {
-        $cobro = [
-            'minutos_cobrados' => 0,
-            'dias_completos' => 0,
-            'minutos_restantes' => 0,
-            'bloques_adicionales' => 0,
-            'minutos_por_bloque' => 0,
-            'monto_diario' => 0,
-            'tarifa_restante' => null,
-            'monto_restante' => 0,
-            'subtotal' => 0,
-            'desde_minutos' => 0,
-            'hasta_minutos' => 0,
-            'precio' => 0,
-        ];
+        $segundos = Carbon::parse($recepcion->fecha_hora_ingreso)->diffInSeconds($fin);
+        $minutos = (int) floor($segundos / 60);
+        $configuracion = $this->obtenerConfiguracionCobro($auto->tipo);
+        $minutosTolerancia = (int) $configuracion->minutos_tolerancia;
+        $dentroTolerancia = ! $ticketPerdido && $segundos <= $minutosTolerancia * 60;
+        if ($ticketPerdido) {
+            $cobro = [
+                'minutos_cobrados' => 0,
+                'dias_completos' => 0,
+                'minutos_restantes' => 0,
+                'bloques_adicionales' => 0,
+                'minutos_por_bloque' => 0,
+                'monto_diario' => 0,
+                'tarifa_restante' => null,
+                'monto_restante' => 0,
+                'subtotal' => 0,
+                'desde_minutos' => 0,
+                'hasta_minutos' => 0,
+                'precio' => 0,
+            ];
 
             $subtotal = 0;
             $multa = (float) $configuracion->recargo_ticket_extraviado;
@@ -243,20 +244,19 @@ $tarifaDiaria = (float) $configuracion->tarifa_diaria;
             $cobro = $this->calcularTarifaCompleta(
                 $auto->tipo,
                 $minutos,
-                $configuracion
+                $configuracion,
+                $dentroTolerancia
             );
 
             $subtotal = $cobro['subtotal'];
             $multa = 0;
         }
 
-        if ($descuento > $subtotal) {
-            throw new \Exception(
-                'El descuento no puede ser superior al subtotal.'
-            );
+        if ($descuento != 0) {
+            throw new \InvalidArgumentException('No se aplican descuentos en los cobros de parqueo.');
         }
 
-        $importes = new ImportesFactura($subtotal, $multa, $descuento, strtoupper((string) config('control.VERSION')));
+        $importes = new ImportesFactura($ticketPerdido ? $multa : $subtotal, strtoupper((string) config('control.VERSION')));
 
         return [
             'subtotal' => $subtotal,
@@ -264,7 +264,9 @@ $tarifaDiaria = (float) $configuracion->tarifa_diaria;
             'multa' => $multa,
             'monto_total' => $importes->total,
             'precio_neto' => $importes->neto,
-            'aviso_emision' => $importes->avisoEmision(),
+            'iva_incluido' => $importes->ivaIncluido,
+            'puede_salir_sin_cobro' => $dentroTolerancia,
+            'minutos_tolerancia' => $minutosTolerancia,
             'iva' => round($importes->iva, 2),
             'ticket_perdido' => $ticketPerdido,
             'minutos_estancia' => $minutos,
@@ -360,26 +362,26 @@ $tarifaDiaria = (float) $configuracion->tarifa_diaria;
             $factura = Factura::create([
                 'recepcion_id' => $recepcionActual->id,
 
-            'tipo_vehiculo' => $auto->tipo,
-            'minutos_cobrados' => $cobro['minutos_cobrados'],
-            'desde_minutos' => $cobro['desde_minutos'],
-            'hasta_minutos' => $cobro['hasta_minutos'],
-            'precio_aplicado' => $cobro['precio'],
-            'descripcion_tarifa' => implode(' + ', $descripcion),
-            'subtotal' => $resultado['subtotal'],
-            'descuento' => $resultado['descuento'],
-            'ticket_perdido' => $ticketPerdido,
-            'multa_ticket_perdido' => $resultado['multa'],
-            'monto_total' => $resultado['monto_total'],
-            'iva' => $resultado['iva'],
-            'metodo_pago' => $metodoPago,
-            'fecha_pago' => now(),
-            'fecha_emision' => null,
-            'estado' => 'pagada',
-            'estado_facturacion' => 'pendiente',
-            'datos_calculo' => $datosCalculo,
-            'usuario_creador_id' => auth()->id(),
-        ]);
+                'tipo_vehiculo' => $auto->tipo,
+                'minutos_cobrados' => $cobro['minutos_cobrados'],
+                'desde_minutos' => $cobro['desde_minutos'],
+                'hasta_minutos' => $cobro['hasta_minutos'],
+                'precio_aplicado' => $cobro['precio'],
+                'descripcion_tarifa' => implode(' + ', $descripcion),
+                'subtotal' => $resultado['subtotal'],
+                'descuento' => $resultado['descuento'],
+                'ticket_perdido' => $ticketPerdido,
+                'multa_ticket_perdido' => $resultado['multa'],
+                'monto_total' => $resultado['monto_total'],
+                'iva' => $resultado['iva'],
+                'metodo_pago' => $metodoPago,
+                'fecha_pago' => now(),
+                'fecha_emision' => null,
+                'estado' => 'pagada',
+                'estado_facturacion' => 'pendiente',
+                'datos_calculo' => $datosCalculo,
+                'usuario_creador_id' => auth()->id(),
+            ]);
 
             return [
                 'recepcion_id' => $recepcionActual->id,
@@ -426,7 +428,6 @@ $tarifaDiaria = (float) $configuracion->tarifa_diaria;
                 'recepcion_id',
                 $recepcionActual->id
             )->lockForUpdate()->first();
-                
 
             if (! $facturaExistente) {
                 throw new \Exception(
@@ -641,7 +642,6 @@ $tarifaDiaria = (float) $configuracion->tarifa_diaria;
                     'El descuento no coincide con el pago registrado.'
                 );
             }
-                
 
             if (
                 $datoCobro['ticket_perdido'] !==
@@ -712,9 +712,9 @@ $tarifaDiaria = (float) $configuracion->tarifa_diaria;
 
             $cobro = $resultado['cobro'];
 
-          $tarifaRestante = ! empty($cobro['tarifa_restante'])
-            ? (object) $cobro['tarifa_restante']
-            : null;
+            $tarifaRestante = ! empty($cobro['tarifa_restante'])
+              ? (object) $cobro['tarifa_restante']
+              : null;
 
             $descripcionTarifa = $datosFactura['descripcion_tarifa']
                 ?? null;
@@ -804,7 +804,7 @@ $tarifaDiaria = (float) $configuracion->tarifa_diaria;
             $facturaExistente->update($facturaData);
             $factura = $facturaExistente->fresh();
 
-           foreach ($emision['detalles'] as $detalle) {
+            foreach ($emision['detalles'] as $detalle) {
                 DB::table('factura_detalles')->insert([
                     'factura_id' => $factura->id,
                     'actividad_economica' => $detalle['actividadEconomica'],
@@ -883,6 +883,7 @@ $tarifaDiaria = (float) $configuracion->tarifa_diaria;
 
             $data['usuario_modificador_id'] = $usuarioModificadorId;
             $facturaActual->update($data);
+
             return $facturaActual->fresh();
         });
     }

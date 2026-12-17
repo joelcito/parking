@@ -128,8 +128,8 @@ function mostrarRecepciones(recepciones) {
         const factura = recepcion.factura;
 
         const icono = recepcion.tipo === 'motocicleta'
-            ? '🏍️'
-            : '🚗';
+        ? '<i class="fas fa-motorcycle icon-motocicleta"></i>'
+        : '<i class="fas fa-car icon-vehiculo"></i>';
 
         let estadoTexto = '';
         let accion = '';

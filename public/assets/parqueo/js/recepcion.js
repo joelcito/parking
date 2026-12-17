@@ -616,7 +616,12 @@ function mostrarRecepciones(recepciones) {
                                     data-estado="disponible"
                                     title="${escapar(espacio.codigo)} - Disponible"
                                 >
-                                    <span>${resultado.tipo === 'vehiculo' ? '🚗' : '🏍️'}</span>
+                                 <span class="space-icon">
+                                    ${resultado.tipo === 'vehiculo'
+                                        ? '<i class="fas fa-car icon-vehiculo"></i>'
+                                        : '<i class="fas fa-motorcycle icon-motocicleta"></i>'}
+                                </span>
+                                   
                                     <span class="space-code">${escapar(espacio.codigo)}</span>
                                 </button>
                             `;
@@ -702,6 +707,7 @@ function mostrarRecepciones(recepciones) {
             );
 
             $('#reception-parking-map').html(contenido.join(''));
+           
         })
         .catch(function () {
             $('#stat-available').text('—');

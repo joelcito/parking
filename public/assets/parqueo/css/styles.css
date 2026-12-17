@@ -927,3 +927,17 @@
         width: 100%;
     }
 }
+
+
+
+/* Icono de vehículo */
+.space-icon .icon-vehiculo {
+    color: #2563eb;
+    font-size: 20px;
+}
+
+/* Icono de motocicleta */
+.space-icon .icon-motocicleta {
+    color: #9333ea;
+    font-size: 20px;
+}

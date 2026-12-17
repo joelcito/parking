@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\FacturaEmitida;
 use App\Models\AsignacionEspacio;
 use App\Models\ConfiguracionParqueo;
 use App\Models\Cufd;
@@ -18,13 +19,36 @@ use App\Services\FacturaService;
 use App\Services\RecepcionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\Rule;
 
 class CobroController extends Controller
 {
+    private function enviarFactura(Factura $factura, ?string $correo): string
+    {
+        if (blank($correo)) {
+            return '';
+        }
+
+        if (in_array(config('mail.mailers.'.config('mail.default').'.transport'), ['log', 'array'], true)) {
+            return ' No se envió el correo. El envío está deshabilitado en este entorno.';
+        }
+
+        try {
+            Mail::to($correo)->send(new FacturaEmitida($factura));
+
+            return ' Factura enviada por correo.';
+        } catch (\Throwable $exception) {
+            report($exception);
+
+            return ' No se pudo enviar el correo. La factura ya está registrada.';
+        }
+    }
+
     private function aplicarModalidad(Request $request): void
     {
         if (! ConfiguracionParqueo::findOrFail(config('control.CONFIGURACION_PARQUEO'))->modalidad) {
@@ -125,7 +149,8 @@ class CobroController extends Controller
     }
 
     public function prepararEmisionFactura(
-        Factura $factura
+        Factura $factura,
+        FacturaService $facturaService
     ): JsonResponse {
         try {
             $factura->load('recepcion.auto');
@@ -263,6 +288,7 @@ class CobroController extends Controller
                     'cobro' => $resultado['cobro'],
 
                     'facturacion' => [
+                        'clienteAnterior' => $facturaService->clienteAnterior($recepcion),
                         'offlineConfigurado' => ! $configuracion->modalidad,
                         'verificacionSiat' => $verificacionSiat,
                         'cuis' => $cuis->codigo,
@@ -386,6 +412,7 @@ class CobroController extends Controller
             $requiereOffline = $request->input('tipo_facturacion') === 'offline';
 
             $datos = $request->validate([
+                'correo_cliente' => ['nullable', 'string', 'email:rfc', 'max:254'],
                 'nit_cliente' => [
                     'required',
                     'string',
@@ -494,7 +521,7 @@ class CobroController extends Controller
             // Emitir utilizando el cálculo guardado al registrar el pago.
             $emision = $emisionService->emitir(
                 $recepcion,
-                $datos,
+                Arr::except($datos, 'correo_cliente'),
                 fn (): array => $resultado
             );
 
@@ -526,9 +553,9 @@ class CobroController extends Controller
 
             return response()->json([
                 'success' => true,
-                'message' => $facturaActualizada->estado_siat === 'pendiente_envio'
+                'message' => ($facturaActualizada->estado_siat === 'pendiente_envio'
                     ? 'Factura generada fuera de línea y pendiente de envío a SIAT.'
-                    : 'Factura emitida correctamente.',
+                    : 'Factura emitida correctamente.').$this->enviarFactura($facturaActualizada, $datos['correo_cliente'] ?? null),
                 'data' => [
                     'factura_id' => $facturaActualizada->id,
                     'recepcion_id' => $facturaActualizada->recepcion_id,
@@ -712,6 +739,7 @@ class CobroController extends Controller
                     'puede_salir_sin_cobro' => $puedeSalirSinCobro,
                     'minutos_tolerancia' => $minutosTolerancia,
                     'facturacion' => [
+                        'clienteAnterior' => $facturaService->clienteAnterior($recepcion),
                         'offlineConfigurado' => ! $configuracion->modalidad,
                         'verificacionSiat' => $verificacionSiat,
                         'cuis' => $cuis->codigo,
@@ -839,6 +867,7 @@ class CobroController extends Controller
             ],
 
             // Datos fiscales: obligatorios solamente cuando se factura.
+            'correo_cliente' => [Rule::excludeIf(! $requiereFactura), 'nullable', 'string', 'email:rfc', 'max:254'],
             'nit_cliente' => [
                 'nullable',
                 Rule::requiredIf($requiereFactura),
@@ -1007,7 +1036,7 @@ class CobroController extends Controller
                     // Se conserva el flujo actual de emisión, incluido el offline.
                     $emision = $emisionService->emitir(
                         $recepcionActual,
-                        $datos,
+                        Arr::except($datos, 'correo_cliente'),
                         fn (): array => $facturaService->calcularMontoACobrar(
                             $recepcionActual,
                             (bool) $datos['ticket_perdido'],
@@ -1087,7 +1116,7 @@ class CobroController extends Controller
                         $factura->estado_siat === 'pendiente_envio'
                             ? 'Cobro registrado. Factura fuera de línea generada, pendiente de envío a SIAT.'
                             : 'Factura aceptada por SIAT y cobro registrado correctamente.'
-                    ),
+                    ).$this->enviarFactura($factura, $datos['correo_cliente'] ?? null),
                 'data' => [
                     'factura_id' => $factura->id,
                     'recepcion_id' => $factura->recepcion_id,

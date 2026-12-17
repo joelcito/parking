@@ -8,19 +8,16 @@ final readonly class ImportesFactura
 
     public float $iva;
 
-    public float $ivaIncluido;
-
     public float $total;
 
     public function __construct(float $importe, string $version)
     {
-        $total = (int) round($importe * 100);
+        $tarifa = (int) round($importe * 100);
         $porcentaje = $version === 'V3' ? 13 : 0;
-        $ivaIncluido = (int) round($total * $porcentaje / (100 + $porcentaje));
-        $neto = $total - $ivaIncluido;
-        $this->total = $total / 100;
-        $this->ivaIncluido = $ivaIncluido / 100;
+        $neto = (int) round($tarifa * 100 / (100 + $porcentaje));
+        $iva = (int) round($neto * $porcentaje / 100);
+        $this->total = ($neto + $iva) / 100;
         $this->neto = $neto / 100;
-        $this->iva = round($neto * $porcentaje / 100) / 100;
+        $this->iva = $iva / 100;
     }
 }

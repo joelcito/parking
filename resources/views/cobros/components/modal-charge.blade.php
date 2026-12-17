@@ -134,6 +134,10 @@
                     <input id="client" name="razon_social_cliente" class="input" placeholder="Consumidor final" required maxlength="255">
                 </div>
                 <div class="charge-billing-field">
+                    <label for="charge-email">Enviar factura por correo (opcional)</label>
+                    <input id="charge-email" name="correo_cliente" type="email" class="input" placeholder="cliente@ejemplo.com" autocomplete="off" maxlength="254">
+                </div>
+                <div class="charge-billing-field">
                     <label for="charge-emission">Tipo de facturación</label>
                     <select id="charge-emission" name="tipo_facturacion" class="input">
                         <option value="online">En línea</option>

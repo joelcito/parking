@@ -10,7 +10,21 @@
         .barra { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; padding: 16px; }
         .barra button, .barra a { font: inherit; padding: 10px 16px; border: 1px solid #ccd4db; border-radius: 6px; background: white; color: #222; text-decoration: none; cursor: pointer; }
         .barra button:first-child { background: #208468; color: white; border-color: #208468; }
-        .documento { width: 190mm; max-width: 100%; margin: 0 auto 24px; padding: 10mm; background: white; box-shadow: 0 4px 20px #0001; }
+        .documento { position: relative; width: 190mm; max-width: 100%; margin: 0 auto 24px; padding: 10mm; background: white; box-shadow: 0 4px 20px #0001; }
+        .marca-anulacion {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) rotate(-45deg);
+            z-index: 1;
+            font: bold min(25mm, 18vw)/1 Arial, sans-serif;
+            color: #dc2626;
+            opacity: .55;
+            pointer-events: none;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+        }
+        .formato-rollo .marca-anulacion { font-size: min(11mm, 17vw); }
         h1 { font-size: 23px; margin: 16px 0 3px; }
         h2 { font-size: 17px; margin: 0 0 8px; }
         p { margin: 5px 0; line-height: 1.5; }
@@ -34,6 +48,9 @@
         .totales td { padding: 5px; }
         .total td { font-weight: bold; background: #f1f3f4; border-top: 1px solid #555; font-size: 14px; }
         .legal { text-align: center; font-size: 10px; margin-top: 18px; }
+        .credito { margin-top: 12px; text-align: center; font: 10px/1.4 Arial, sans-serif; color: #505862; break-inside: avoid; }
+        .credito a { color: inherit; }
+        .credito-impreso { display: none; }
         .aviso { border: 1px solid #333; padding: 8px; font-weight: bold; text-align: center; margin: 12px 0; }
         .documento-v3 .detalles th { background: #e8ebee; }
         .documento-v3 h1 { letter-spacing: 2px; }
@@ -51,12 +68,15 @@
         .formato-rollo .verificacion { margin-top: 14px; }
         .formato-rollo .total td { font-size: 12px; }
         @page carta { size: letter; margin: 12mm; }
+        @page oficio { size: 216mm 330mm; margin: 12mm; }
         @page rollo { size: auto; margin: 3mm; }
         @media print {
             body { background: white; }
             .barra, .solo-pantalla { display: none !important; }
+            .credito-impreso { display: block; color: #111; }
             .documento { margin: 0; padding: 0; box-shadow: none; max-width: 100%; width: 100%; }
             .formato-carta { page: carta; }
+            .formato-oficio { page: oficio; }
             .formato-rollo { page: rollo; }
             .formato-rollo .documento { width: 72mm; padding: 0; }
             .legal, .totales, .verificacion, .cabecera-emisor { break-inside: avoid; }
@@ -66,16 +86,22 @@
     </style>
 </head>
 <body class="formato-{{ $formato }}">
+    @isset($otrosFormatos)
     <nav class="barra" aria-label="Opciones de impresión">
         <button type="button" onclick="window.print()">Imprimir {{ $formato }}</button>
-        <a href="{{ route('facturas.imprimir', [$factura->id, $formato === 'rollo' ? 'carta' : 'rollo']) }}">Ver formato {{ $formato === 'rollo' ? 'carta' : 'rollo' }}</a>
+        @foreach ($otrosFormatos as $otroFormato)
+            <a href="{{ route('facturas.imprimir', [$factura->id, $otroFormato]) }}">Ver formato {{ $otroFormato }}</a>
+        @endforeach
         <button type="button" onclick="window.close()">Cerrar ventana</button>
     </nav>
+    @endisset
     <main class="documento documento-{{ strtolower($version ?? 'interno') }}">
         @if ($interno)
             <div class="aviso">COMPROBANTE INTERNO · SIN VALIDEZ FISCAL</div>
         @endif
-        @if ($factura->estado === 'anulada')<div class="aviso">ANULADA</div>@endif
+        @if ($factura->estado === 'anulada')
+            <div class="marca-anulacion">ANULADO</div>
+        @endif
         <header>
             <div class="cabecera-emisor">
                 <div>
@@ -98,8 +124,11 @@
         </header>
         <section class="cliente seccion">
             <p><strong>Fecha:</strong> {{ $fecha }}</p>
-            <p><strong>NIT / CI:</strong> {{ $cabecera['numeroDocumento'] ?? '—' }}{{ !empty($cabecera['complemento']) ? '-'.$cabecera['complemento'] : '' }}</p>
+            <p><strong>NIT/CI/CEX:</strong> {{ $cabecera['numeroDocumento'] ?? '—' }}</p>
             <p><strong>Nombre / Razón social:</strong> {{ $cabecera['nombreRazonSocial'] ?? '—' }}</p>
+            @if (filled($cabecera['complemento'] ?? null) && (string) $cabecera['complemento'] !== '0')
+                <p><strong>Complemento:</strong> {{ $cabecera['complemento'] }}</p>
+            @endif
             <p><strong>Código de cliente:</strong> {{ $cabecera['codigoCliente'] ?? $cabecera['numeroDocumento'] ?? '—' }}</p>
             <p><strong>Placa:</strong> {{ $factura->recepcion?->auto?->placa ?? '—' }}</p>
             <p><strong>Método de pago:</strong> {{ $factura->metodo_pago }}</p>
@@ -145,6 +174,14 @@
                 @if ($factura->tipo_facturacion === 'offline')<p>Emisión fuera de línea · {{ $factura->estado_siat === 'anulada' ? 'Anulada' : ($factura->estado_siat === 'aceptada' ? 'Aceptada por SIAT' : 'Pendiente de envío o validación en SIAT') }}</p>@endif
             </footer>
         @endif
+        <div class="credito">
+            @if ($pdfCorreo ?? false)
+                @include('partials.footer')
+            @else
+                <div class="solo-pantalla">@include('partials.footer')</div>
+                <div class="credito-impreso">Desarrollado por Infinitas Soluciones</div>
+            @endif
+        </div>
     </main>
 </body>
 </html>

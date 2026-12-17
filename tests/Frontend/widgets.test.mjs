@@ -108,7 +108,7 @@ test('charge Select2 stays directly below its field when the modal is scrolled',
     } finally { dom.window.close(); }
 });
 
-async function chargeBrowser(offlineConfigurado = false, importes = {}) {
+async function chargeBrowser(offlineConfigurado = false, importes = {}, clienteAnterior = null) {
     const context = await browser({ demo: false });
     const { dom, $ } = context;
     const confirmation = $.Deferred();
@@ -116,25 +116,48 @@ async function chargeBrowser(offlineConfigurado = false, importes = {}) {
     const opens = [];
     dom.window.open = (...args) => { opens.push(args); return printWindow; };
     dom.window.Parqueo.notify = () => {};
-    $('#app').append('<input id="charge-search" value=""><select id="charge-per-page"><option>5</option></select><table><tbody id="charges-tbody"></tbody></table><div id="charge-pagination"></div><div id="charge-record-count"></div>');
+    const listado = readFileSync('resources/views/cobros/listado.blade.php', 'utf8');
+    $('#app').append(listado.match(/<div class="table-wrap">[\s\S]*?<\/div>/)[0]);
     $('body').append(readFileSync('resources/views/cobros/components/modal-charge.blade.php', 'utf8'));
     dom.window.Parqueo.request = options => {
-        if (options.url.endsWith('/confirmar')) return confirmation.promise();
+        if (options.url.endsWith('/confirmar')) {
+            context.submitted = options.data;
+            return confirmation.promise();
+        }
         if (options.url.endsWith('/calcular')) return $.Deferred().resolve({ success: true, data: {
             minutos_estancia: 60, subtotal: 100, descuento: 0, multa: 0, monto_total: 100, iva: 0,
             ...importes,
-            facturacion: { offlineConfigurado, cuis: 'CUIS', tipoDocumento: [{ tipo_clasificador: 1, descripcion: 'CI' }], tipoMetodoPago: [{ tipo_clasificador: 1, descripcion: 'EFECTIVO' }], tipoMonedas: [{ tipo_clasificador: 1, descripcion: 'BOLIVIANO' }], cufdsOffline: [] }
+            facturacion: { clienteAnterior, offlineConfigurado, cuis: 'CUIS', tipoDocumento: [{ tipo_clasificador: 1, descripcion: 'CI' }], tipoMetodoPago: [{ tipo_clasificador: 1, descripcion: 'EFECTIVO' }], tipoMonedas: [{ tipo_clasificador: 1, descripcion: 'BOLIVIANO' }], cufdsOffline: [] }
         } }).promise();
-        return $.Deferred().resolve({ recepciones: [{ id: 1, estado: 'activo', categoria_parqueo: 'cliente', placa: 'ABC123', numero_ticket: 1 }], paginacion: { ultima_pagina: 1 } }).promise();
+        return $.Deferred().resolve({ recepciones: [{ id: 1, estado: 'activo', categoria_parqueo: 'cliente', placa: 'ABC123', numero_ticket: 1, fecha_hora_ingreso: '17/12/2026 08:00' }] }).promise();
     };
     dom.window.eval(readFileSync('public/assets/parqueo/js/cobros.js', 'utf8'));
     await new Promise(resolve => setTimeout(resolve, 30));
     $('[data-charge="1"]').trigger('click');
-    $('#charge-document-type').val('1').trigger('change');
-    $('#tax-id').val('12345');
-    $('#client').val('Flores');
-    return { ...context, confirmation, printWindow, opens };
+    if (!clienteAnterior) {
+        $('#charge-document-type').val('1').trigger('change');
+        $('#tax-id').val('12345');
+        $('#client').val('Flores');
+    }
+    return Object.assign(context, { confirmation, printWindow, opens });
 }
+
+test('returning vehicle suggests editable billing details and requires a fresh email', async () => {
+    const context = await chargeBrowser(false, {}, { tipo_documento: 1, nit_cliente: '777', complemento: 'A5', razon_social_cliente: 'Cliente anterior' });
+    const { dom, $ } = context;
+    try {
+        assert.equal($('#tax-id').val(), '777');
+        assert.equal($('#client').val(), 'Cliente anterior');
+        assert.equal($('#charge-complement').val(), 'A5');
+        assert.equal($('#charge-email').val(), '');
+        $('#client').val('Cliente nuevo');
+        $('#charge-email').val('cliente@example.test');
+        $('#charge-ticket-lost').trigger('change');
+        $('#charge-form').trigger('submit');
+        assert.equal(context.submitted.razon_social_cliente, 'Cliente nuevo');
+        assert.equal(context.submitted.correo_cliente, 'cliente@example.test');
+    } finally { dom.window.close(); }
+});
 
 test('lost ticket displays only the configured replacement charge', async () => {
     const { dom, $ } = await chargeBrowser(false, { ticket_perdido: true, subtotal: 0, multa: 50, monto_total: 50, precio_neto: 44.25, iva: 5.75 });
@@ -158,24 +181,24 @@ test('within tolerance the modal offers a free exit and hides invoice and paymen
     } finally { dom.window.close(); }
 });
 
-test('V3 submits the configured price without a pilot checkbox', async () => {
-    const { dom, $, opens } = await chargeBrowser(false, { subtotal: 7, monto_total: 7, precio_neto: 6.19, iva_incluido: 0.81, iva: 0.80 });
+test('V3 submits the recalculated total without a pilot checkbox', async () => {
+    const { dom, $, opens } = await chargeBrowser(false, { subtotal: 7, monto_total: 6.99, precio_neto: 6.19, iva_incluido: 0.80, iva: 0.80 });
     try {
         assert.equal($('#charge-emission-warning, #charge-pilot-confirm').length, 0);
-        assert.match($('#charge-total').text(), /7[,.]00/);
+        assert.match($('#charge-total').text(), /6[,.]99/);
         assert.match($('#charge-net').text(), /6[,.]19/);
-        assert.match($('#charge-iva').text(), /0[,.]81/);
+        assert.match($('#charge-iva').text(), /0[,.]80/);
         $('#charge-form').trigger('submit');
         assert.equal(opens.length, 1);
     } finally { dom.window.close(); }
 });
 
-test('V3 splits the five boliviano tariff without losing a cent', async () => {
-    const { dom, $, opens } = await chargeBrowser(false, { subtotal: 5, monto_total: 5, precio_neto: 4.42, iva_incluido: 0.58, iva: 0.57 });
+test('V3 splits the five boliviano tariff into net and recalculated VAT', async () => {
+    const { dom, $, opens } = await chargeBrowser(false, { subtotal: 5, monto_total: 4.99, precio_neto: 4.42, iva_incluido: 0.57, iva: 0.57 });
     try {
         assert.match($('#charge-net').text(), /4[,.]42/);
-        assert.match($('#charge-iva').text(), /0[,.]58/);
-        assert.match($('#charge-total').text(), /5[,.]00/);
+        assert.match($('#charge-iva').text(), /0[,.]57/);
+        assert.match($('#charge-total').text(), /4[,.]99/);
         $('#charge-form').trigger('submit');
         assert.equal(opens.length, 1);
     } finally { dom.window.close(); }

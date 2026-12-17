@@ -185,6 +185,23 @@ class FacturaService
         return Factura::where('estado', 'pagada')->get();
     }
 
+    /** @return array{tipo_documento: mixed, nit_cliente: string, razon_social_cliente: string, complemento: ?string}|null */
+    public function clienteAnterior(Recepcion $recepcion): ?array
+    {
+        $factura = Factura::query()
+            ->whereHas('recepcion', fn ($query) => $query->where('auto_id', $recepcion->auto_id))
+            ->where('recepcion_id', '!=', $recepcion->id)
+            ->where('estado', 'pagada')
+            ->where('estado_facturacion', 'facturada')
+            ->whereIn('estado_siat', ['aceptada', 'pendiente_envio'])
+            ->whereNotNull('nit_cliente')
+            ->whereNotNull('razon_social_cliente')
+            ->latest('fecha_emision')->latest('id')
+            ->first(['tipo_documento', 'nit_cliente', 'razon_social_cliente', 'complemento']);
+
+        return $factura?->only(['tipo_documento', 'nit_cliente', 'razon_social_cliente', 'complemento']);
+    }
+
     public function calcularMontoACobrar(
         Recepcion $recepcion,
         bool $ticketPerdido = false,
@@ -264,7 +281,7 @@ class FacturaService
             'multa' => $multa,
             'monto_total' => $importes->total,
             'precio_neto' => $importes->neto,
-            'iva_incluido' => $importes->ivaIncluido,
+            'iva_incluido' => $importes->iva,
             'puede_salir_sin_cobro' => $dentroTolerancia,
             'minutos_tolerancia' => $minutosTolerancia,
             'iva' => round($importes->iva, 2),

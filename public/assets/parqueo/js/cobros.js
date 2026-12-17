@@ -133,6 +133,10 @@ function mostrarRecepciones(recepciones) {
 
         let estadoTexto = '';
         let accion = '';
+        let b = '';
+
+        const urlCarta = window.urlFacturaCarta;
+        const urlRollo = window.urlFacturaRollo;
 
         if (estaActivo) {
             estadoTexto = 'En parqueo';
@@ -170,6 +174,28 @@ function mostrarRecepciones(recepciones) {
         } else if (factura && factura.estado === 'pagada') {
             estadoTexto = 'Pagado · Facturado';
             accion = `<span class="badge">Facturado</span>`;
+
+            b = `
+                <a class="button invoice-action"
+                    href="${urlCarta.replace('__ID__', factura.id)}"
+                    target="_blank"
+                    rel="noopener"
+                    title="Imprimir en formato carta"
+                    aria-label="Imprimir en formato carta">
+                    <i class="fas fa-file-alt" aria-hidden="true"></i>
+                </a>
+
+                <a class="button invoice-action"
+                    href="${urlRollo.replace('__ID__', factura.id)}"
+                    target="_blank"
+                    rel="noopener"
+                    title="Imprimir en formato rollo"
+                    aria-label="Imprimir en formato rollo">
+                    <i class="fas fa-receipt" aria-hidden="true"></i>
+                </a>
+            `;
+
+            accion += " " + b;
         } else if (factura && factura.estado === 'anulada') {
             estadoTexto = 'Finalizado · Factura anulada';
             accion = '—';
@@ -291,6 +317,7 @@ function prepararBotonSalidaTolerancia() {
             const ticketPerdido = $('#charge-ticket-lost').is(':checked');
             const $boton = $form.find('[type="submit"]');
             $boton.prop('disabled', true);
+            const formularioConsultado = $form[0];
             consultaActual = request({
                 url: urls.calcular(recepcionActual),
                 method: 'GET',
@@ -303,6 +330,7 @@ function prepararBotonSalidaTolerancia() {
 
             consultaActual
                 .done(function (response) {
+                    if (formularioConsultado !== $form[0]) return;
                     if (!response.success) {
                         notify(response.message || 'No se pudo calcular el importe.', 'error');
                         return;
@@ -491,6 +519,19 @@ if (modoFormulario === 'cobro') {
             }
             $('#charge-emission').prop('disabled', automatico);
             cargarCatalogo('#charge-document-type', facturacion.tipoDocumento, 5);
+            if (!$form.data('clienteInicializado') && facturacion.tipoDocumento?.length) {
+                $form.data('clienteInicializado', true);
+                const anterior = facturacion.clienteAnterior;
+                if (anterior && !$('#tax-id').val() && !$('#client').val() &&
+                    $('#charge-document-type option').toArray().some(opcion => opcion.value === String(anterior.tipo_documento))) {
+                    $('#charge-document-type').val(String(anterior.tipo_documento)).trigger('change');
+                    $('#tax-id').val(anterior.nit_cliente);
+                    $('#client').val(anterior.razon_social_cliente);
+                    if (String(anterior.tipo_documento) === '1' && anterior.complemento !== '0') {
+                        $('#charge-complement').val(anterior.complemento || '');
+                    }
+                }
+            }
             cargarCatalogo('#payment', facturacion.tipoMetodoPago, 1);
             $('#payment').trigger('change');
             cargarCatalogo('#charge-currency', facturacion.tipoMonedas, 1);
@@ -670,6 +711,7 @@ $(document).on('submit', '#charge-form', function (event) {
         const data = {
             nit_cliente: $('#tax-id').val(),
             razon_social_cliente: $('#client').val(),
+            correo_cliente: $('#charge-email').val().trim(),
             tipo_documento: $('#charge-document-type').val(),
             tipo_moneda: $('#charge-currency').val(),
             complemento: $('#charge-complement').val() || '',
@@ -798,6 +840,7 @@ $(document).on('submit', '#charge-form', function (event) {
         Object.assign(data, {
             nit_cliente: $('#tax-id').val(),
             razon_social_cliente: $('#client').val(),
+            correo_cliente: $('#charge-email').val().trim(),
             tipo_documento: $('#charge-document-type').val(),
             tipo_moneda: $('#charge-currency').val(),
             complemento: $('#charge-complement').val(),
@@ -845,7 +888,7 @@ if (!requiereFactura) {
                 Swal.fire({
                     icon: 'success',
                     title: 'Factura emitida',
-                    text: 'Abre la factura en rollo para imprimirla.',
+                    text: response.message || 'Abre la factura en rollo para imprimirla.',
                     confirmButtonText: 'Abrir factura',
                     showCancelButton: true,
                     cancelButtonText: 'Cerrar'

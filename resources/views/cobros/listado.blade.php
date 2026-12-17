@@ -45,3 +45,9 @@
     @include('cobros.components.modal-invoice')
     @include('cobros.components.modal-lost')
 @endsection
+
+
+<script>
+    window.urlFacturaCarta = @json(route('facturas.imprimir', ['__ID__', 'carta']));
+    window.urlFacturaRollo = @json(route('facturas.imprimir', ['__ID__', 'rollo']));
+</script>

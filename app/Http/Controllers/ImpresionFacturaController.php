@@ -9,6 +9,8 @@ use Illuminate\Http\Response;
 
 class ImpresionFacturaController extends Controller
 {
+    public const FORMATOS = ['carta', 'rollo', 'oficio'];
+
     public function verificar(Factura $factura, ImpresionFacturaService $impresion): RedirectResponse
     {
         $url = $impresion->datos($factura)['verificacion'];
@@ -19,9 +21,10 @@ class ImpresionFacturaController extends Controller
 
     public function mostrar(Factura $factura, string $formato, ImpresionFacturaService $impresion): Response
     {
-        abort_unless(in_array($formato, ['carta', 'rollo'], true), 404);
-
-        return response()->view('facturas.impresion', array_merge($impresion->datos($factura), ['formato' => $formato]))
+        return response()->view('facturas.impresion', array_merge($impresion->datos($factura), [
+            'formato' => $formato,
+            'otrosFormatos' => array_diff(self::FORMATOS, [$formato]),
+        ]))
             ->header('Cache-Control', 'private, no-store');
     }
 }

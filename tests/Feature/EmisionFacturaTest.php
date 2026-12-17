@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Http\Controllers\ConfiguracionParqueoController;
 use App\Http\Controllers\SiatController;
 use App\Http\Requests\ConfiguracionParqueoRequest;
+use App\Mail\FacturaEmitida;
 use App\Models\Factura;
 use App\Models\Recepcion;
 use App\Models\SiatMotivoAnulacion;
@@ -20,6 +21,7 @@ use App\Services\SiatFacturacionService;
 use App\Services\TarifarioService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
@@ -154,6 +156,66 @@ class EmisionFacturaTest extends TestCase
         $this->assertSoftDeleted('eventos_significativos', ['id' => 2]);
     }
 
+    public function test_envio_opcional_y_datos_de_la_visita_anterior(): void
+    {
+        Mail::fake();
+        config(['mail.default' => 'smtp']);
+        $this->postJson('/parqueo/cobros/1/confirmar', $this->datos() + ['correo_cliente' => 'invalido'])
+            ->assertJsonValidationErrors('correo_cliente');
+        Mail::assertNothingSent();
+        $this->transporte->shouldReceive('ejecutar')->once()->andReturn($this->respuesta(908));
+        $this->postJson('/parqueo/cobros/1/confirmar', $this->datos() + [
+            'correo_cliente' => 'cliente@example.test', 'complemento' => 'A5',
+        ])->assertOk();
+        $factura = Factura::firstOrFail();
+        Mail::assertSent(FacturaEmitida::class, function (FacturaEmitida $correo) use ($factura): bool {
+            $correo->assertSeeInHtml('Flores & Hijos')->assertDontSeeInHtml('Cerrar ventana');
+            $correo->assertSeeInHtml('Parqueo & Hijos')->assertSeeInHtml('N.º 1')->assertSeeInHtml('PDF');
+            $correo->assertSeeInHtml('http://infinitassoluciones.net')->assertSeeInHtml('Infinitas Soluciones');
+            $this->assertCount(2, $correo->rawAttachments);
+            $pdf = $correo->rawAttachments[0];
+            $this->assertSame('factura-1.pdf', $pdf['name']);
+            $this->assertSame('application/pdf', $pdf['options']['mime']);
+            $this->assertStringStartsWith('%PDF-', $pdf['data']);
+            $this->assertStringContainsString('/Type /Page', $pdf['data']);
+            $this->assertStringContainsString('/URI (http://infinitassoluciones.net', $pdf['data']);
+            $correo->assertHasAttachedData($factura->xml_fiscal, 'factura-1.xml', ['mime' => 'application/xml']);
+
+            return $correo->hasTo('cliente@example.test');
+        });
+
+        $visita = Recepcion::create(['auto_id' => 1, 'espacio_id' => 1, 'usuario_recepcion_id' => 1, 'fecha_hora_ingreso' => now()->subMinutes(30), 'estado' => 'activo']);
+        $url = '/parqueo/cobros/'.$visita->id.'/calcular?tipo_facturacion=offline';
+        $this->getJson($url)->assertOk()->assertJsonPath('data.facturacion.clienteAnterior.nit_cliente', '12345')
+            ->assertJsonPath('data.facturacion.clienteAnterior.razon_social_cliente', 'Flores & Hijos')
+            ->assertJsonPath('data.facturacion.clienteAnterior.complemento', 'A5')
+            ->assertJsonMissingPath('data.facturacion.clienteAnterior.correo_cliente');
+        $factura->update(['estado' => 'anulada']);
+        $this->getJson($url)->assertOk()->assertJsonPath('data.facturacion.clienteAnterior', null);
+    }
+
+    public function test_correo_deshabilitado_avisa_sin_registrar_el_xml_en_logs(): void
+    {
+        Mail::fake();
+        config(['mail.default' => 'log']);
+        $this->transporte->shouldReceive('ejecutar')->once()->andReturn($this->respuesta(908));
+        $respuesta = $this->postJson('/parqueo/cobros/1/confirmar', $this->datos() + ['correo_cliente' => 'cliente@example.test']);
+        $respuesta->assertOk();
+        $this->assertStringContainsString('deshabilitado', $respuesta->json('message'));
+        Mail::assertNothingSent();
+    }
+
+    public function test_fallo_de_correo_conserva_la_factura_y_el_pago(): void
+    {
+        config(['mail.default' => 'smtp']);
+        Mail::shouldReceive('to')->once()->andThrow(new \RuntimeException('SMTP no disponible'));
+        $this->transporte->shouldReceive('ejecutar')->once()->andReturn($this->respuesta(908));
+        $respuesta = $this->postJson('/parqueo/cobros/1/confirmar', $this->datos() + ['correo_cliente' => 'cliente@example.test']);
+        $respuesta->assertOk()->assertJsonPath('data.estado_siat', 'aceptada');
+        $this->assertStringContainsString('No se pudo enviar', $respuesta->json('message'));
+        $this->assertDatabaseHas('facturas', ['estado' => 'pagada', 'estado_facturacion' => 'facturada']);
+    }
+
     public function test_rechazo_no_registra_cobro_ni_salida(): void
     {
         $this->transporte->shouldReceive('ejecutar')->once()->andReturnUsing(function (): array {
@@ -211,6 +273,7 @@ class EmisionFacturaTest extends TestCase
         $this->assertDatabaseHas('facturas', ['numero' => '1', 'numero_fiscal' => 1, 'cuf' => $cuf]);
     }
 
+    #[TestWith([6, 5.31, 0.69])]
     #[TestWith([8, 7.08, 0.92])]
     #[TestWith([10, 8.85, 1.15])]
     #[TestWith([13, 11.50, 1.50])]
@@ -264,9 +327,9 @@ class EmisionFacturaTest extends TestCase
             ->assertJsonPath('data.puede_salir_sin_cobro', false)->assertJsonPath('data.monto_total', 10);
     }
 
-    #[TestWith([5, '4.42', '0.57'])]
-    #[TestWith([7, '6.19', '0.80'])]
-    public function test_v3_en_linea_mantiene_total_al_superar_tolerancia(int $tarifa, string $neto, string $iva): void
+    #[TestWith([5, '4.42', '0.57', '4.99'])]
+    #[TestWith([7, '6.19', '0.80', '6.99'])]
+    public function test_v3_en_linea_suma_neto_e_iva_al_superar_tolerancia(int $tarifa, string $neto, string $iva, string $total): void
     {
         config(['control.VERSION' => 'V3']);
         foreach (['cufds', 'cuis', 'url_apis_servicios_siat'] as $tabla) {
@@ -276,25 +339,25 @@ class EmisionFacturaTest extends TestCase
         $this->recepcion->update(['fecha_hora_ingreso' => now()->subSeconds(361)]);
         DB::table('tarifarios')->update(['precio' => $tarifa]);
         $this->getJson('/parqueo/cobros/1/calcular?requiere_factura=0')->assertOk()
-            ->assertJsonPath('data.puede_salir_sin_cobro', false)->assertJsonPath('data.monto_total', $tarifa);
-        $this->transporte->shouldReceive('ejecutar')->once()->withArgs(function ($metodo, $nombre, $solicitud, $version) use ($tarifa, $neto, $iva): bool {
+            ->assertJsonPath('data.puede_salir_sin_cobro', false)->assertJsonPath('data.monto_total', (float) $total);
+        $this->transporte->shouldReceive('ejecutar')->once()->withArgs(function ($metodo, $nombre, $solicitud, $version) use ($total, $neto, $iva): bool {
             $xml = simplexml_load_string(gzdecode($solicitud['archivo']));
             $this->assertSame($neto, (string) $xml->cabecera->totalPrecioNeto);
             $this->assertSame($iva, (string) $xml->cabecera->iva);
-            $this->assertSame($tarifa.'.00', (string) $xml->cabecera->montoaPagar);
-            $this->assertSame($tarifa.'.00', (string) $xml->cabecera->montoTotalMoneda);
+            $this->assertSame($total, (string) $xml->cabecera->montoaPagar);
+            $this->assertSame($total, (string) $xml->cabecera->montoTotalMoneda);
 
             return $metodo === 'recepcionFactura' && $version === 'V3';
         })->andReturn($this->respuesta(908));
         $this->postJson('/parqueo/cobros/1/confirmar', $this->datos())
-            ->assertOk()->assertJsonPath('data.monto_total', $tarifa.'.00');
+            ->assertOk()->assertJsonPath('data.monto_total', $total);
     }
 
     #[TestWith([5, 4.42, 0.57, false])]
     #[TestWith([7, 6.19, 0.80, false])]
     #[TestWith([5, 4.42, 0.57, true])]
     #[TestWith([7, 6.19, 0.80, true])]
-    public function test_v3_conserva_la_tarifa_y_respeta_el_estado_del_siat(int $tarifa, float $neto, float $iva, bool $offline): void
+    public function test_v3_suma_neto_e_iva_y_respeta_el_estado_del_siat(int $tarifa, float $neto, float $iva, bool $offline): void
     {
         config(['control.VERSION' => 'V3']);
         foreach (['cufds', 'cuis', 'url_apis_servicios_siat'] as $tabla) {
@@ -307,11 +370,12 @@ class EmisionFacturaTest extends TestCase
             $this->transporte->shouldReceive('ejecutar')->once()->andReturn($this->respuesta(902, false));
         }
         $calculo = app(FacturaService::class)->calcularMontoACobrar($this->recepcion);
-        $this->assertEquals($tarifa, $calculo['monto_total']);
+        $total = round($neto + $iva, 2);
+        $this->assertSame($total, $calculo['monto_total']);
         $this->assertSame($neto, $calculo['precio_neto']);
         $this->assertSame($iva, $calculo['iva']);
-        $this->assertSame($tarifa === 5 ? 0.58 : 0.81, $calculo['iva_incluido']);
-        $this->assertEquals($tarifa, round($calculo['precio_neto'] + $calculo['iva_incluido'], 2));
+        $this->assertSame($iva, $calculo['iva_incluido']);
+        $this->assertEquals($total, round($calculo['precio_neto'] + $calculo['iva_incluido'], 2));
         $datos = $this->datos();
         if ($offline) {
             $datos['tipo_facturacion'] = 'offline';
@@ -324,7 +388,7 @@ class EmisionFacturaTest extends TestCase
         if ($offline) {
             $respuesta->assertOk()->assertJsonPath('data.estado_siat', 'pendiente_envio');
             $xml = simplexml_load_string(Factura::firstOrFail()->xml_fiscal);
-            $this->assertEquals($tarifa, (float) $xml->cabecera->montoaPagar);
+            $this->assertEquals($total, (float) $xml->cabecera->montoaPagar);
             $this->assertEquals($neto, (float) $xml->cabecera->totalPrecioNeto);
             $this->assertEquals($iva, (float) $xml->cabecera->iva);
 
@@ -423,6 +487,15 @@ class EmisionFacturaTest extends TestCase
         $factura = Factura::firstOrFail();
         $this->assertSame($esperado, $factura->complemento);
         $this->assertStringContainsString('<complemento>'.$esperado.'</complemento>', $factura->xml_fiscal);
+        foreach (['rollo', 'carta', 'oficio'] as $formato) {
+            $impresion = $this->get('/parqueo/facturas/1/imprimir/'.$formato)->assertOk()
+                ->assertSee('<strong>NIT/CI/CEX:</strong> 12345</p>', false);
+            if ($esperado === '0') {
+                $impresion->assertDontSee('Complemento:');
+            } else {
+                $impresion->assertSee('<strong>Complemento:</strong> '.$esperado.'</p>', false);
+            }
+        }
         $this->assertDatabaseHas('facturas', ['iva' => 0.92, 'version' => 'V3', 'monto_total' => 8]);
     }
 
@@ -824,7 +897,7 @@ class EmisionFacturaTest extends TestCase
         $this->get('/parqueo/facturas/1/imprimir/pdf')->assertNotFound();
     }
 
-    public function test_impresion_v3_incluye_precio_neto_e_iva_en_ambos_formatos(): void
+    public function test_impresion_v3_incluye_precio_neto_e_iva_en_todos_los_formatos(): void
     {
         config(['control.VERSION' => 'V3']);
         DB::table('tarifarios')->update(['precio' => 8]);
@@ -834,8 +907,11 @@ class EmisionFacturaTest extends TestCase
         $this->transporte->shouldReceive('ejecutar')->once()->andReturn($this->respuesta(908));
         $this->postJson('/parqueo/cobros/1/confirmar', $this->datos())->assertOk();
         config(['control.VERSION' => 'V2']);
-        foreach (['carta', 'rollo'] as $formato) {
+        foreach (['carta', 'rollo', 'oficio'] as $formato) {
             $this->get('/parqueo/facturas/1/imprimir/'.$formato)->assertOk()->assertSee('Totales V3')
+                ->assertSee('href="http://infinitassoluciones.net"', false)
+                ->assertSee('Desarrollado por Infinitas Soluciones')
+                ->assertDontSee('ANULADO')
                 ->assertSee('SUBTOTAL NETO')->assertSee('TOTAL PRECIO NETO')->assertSee('IVA (13%)')->assertSee('7.08')->assertSee('0.92')->assertSee('8.00');
         }
     }
@@ -882,11 +958,15 @@ class EmisionFacturaTest extends TestCase
         $this->assertNotNull($anulada->fecha_anulacion);
         $this->assertSame(1, (int) $anulada->usuario_anulacion_id);
         $this->assertTrue($anulada->puedeRevertirAnulacion());
-        $this->get('/parqueo/facturas/1/imprimir/rollo')->assertSee('ANULADA');
+        foreach (['rollo', 'oficio', 'carta'] as $formato) {
+            $this->get('/parqueo/facturas/1/imprimir/'.$formato)->assertOk()
+                ->assertSee('<div class="marca-anulacion">ANULADO</div>', false);
+        }
         config(['control.VERSION' => 'V3']);
         $this->transporte->shouldReceive('ejecutar')->once()->withArgs(fn (string $metodo, string $solicitud, array $parametros, string $version): bool => $metodo === 'reversionAnulacionFactura' && ! isset($parametros['codigoMotivo']) && $version === 'V2')->andReturn($this->respuesta(907));
         $this->postJson('/parqueo/facturas/1/revertir')->assertOk()->assertJsonPath('data.estado', 'pagada');
         $revertida = $factura->fresh();
+        $this->get('/parqueo/facturas/1/imprimir/rollo')->assertOk()->assertDontSee('ANULADO');
         $this->assertNotNull($revertida->fecha_reversion);
         $this->assertFalse($revertida->puedeAnular());
         $this->assertFalse($revertida->puedeRevertirAnulacion());

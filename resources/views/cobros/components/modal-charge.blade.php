@@ -8,12 +8,15 @@
         <div class="notice">
             Verifica los datos del vehículo y el importe antes de confirmar el cobro.
         </div>
-
         <div id="datos-coneccion" role="status"></div>
 
         <div class="receipt-line">
             <span>Placa</span>
             <strong id="charge-plate">—</strong>
+        </div>
+        <div class="receipt-line">
+            <span>Tipo de vehículo</span>
+            <strong id="charge-vehicle-type">—</strong>
         </div>
 
         <div class="receipt-line">
@@ -67,14 +70,31 @@
             </div>
 
             <div class="form-group">
-            <label for="charge-requires-invoice">
-                ¿El cliente requiere factura?
-            </label>
-            <select id="charge-requires-invoice" class="input">
-                <option value="1" selected>Con factura</option>
-                <option value="0">Sin factura</option>
-            </select>
-        </div>
+                <div style="display: flex; align-items: center; flex-wrap: nowrap; gap: 20px;">
+                    <span style="white-space: nowrap; font-weight: 600;">
+                        ¿El cliente requiere factura?
+                    </span>
+                    <label style="display: inline-flex; align-items: center; gap: 6px; margin: 0; white-space: nowrap;">
+                        <input
+                            type="radio"
+                            name="requiere_factura"
+                            id="charge-requires-invoice"
+                            value="1"
+                            checked
+                        >
+                        Con factura
+                    </label>
+                    <label style="display: inline-flex; align-items: center; gap: 6px; margin: 0; white-space: nowrap;">
+                        <input
+                            type="radio"
+                            name="requiere_factura"
+                            value="0"
+                        >
+                        Sin factura
+                    </label>
+
+                </div>
+            </div>
 
         <div id="charge-fiscal-fields">
             <h3>Datos de facturación</h3>

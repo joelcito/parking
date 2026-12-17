@@ -106,30 +106,32 @@
             </div>
         </div>
 
-        {{-- TABLA --}}
-        <div class="history-table-wrap">
-          <table id="history-table" data-datatable>
-                <thead>
-                    <tr>
-                        <th>PLACA / VEHÍCULO</th>
-                        <th>UBICACIÓN</th>
-                        <th>INGRESO</th>
-                        <th>SALIDA</th>
-                        <th>TIEMPO</th>
-                        <th>TICKET</th>
-                        <th>ESTADO</th>
-                        <th>TOTAL</th>
-                    </tr>
-                </thead>
+      
+<div class="table-wrap">
+    <table id="history-table" data-datatable aria-label="Historial de parqueo">
+        <thead>
+            <tr>
+                <th scope="col">PLACA / VEHÍCULO</th>
+                <th scope="col">UBICACIÓN</th>
+                <th scope="col">INGRESO</th>
+                <th scope="col">SALIDA</th>
+                <th scope="col">TIEMPO</th>
+                <th scope="col">TICKET</th>
+                <th scope="col">ESTADO</th>
+                <th scope="col">TOTAL</th>
+            </tr>
+        </thead>
 
-                <tbody id="history-tbody">
-                    <tr>
-                        <td colspan="8" class="history-empty">
-                            Cargando movimientos...
-                        </td>
-                    </tr>
-                </tbody>
-            </table>
-        </div>
+        <tbody id="history-tbody">
+            <tr>
+                <td colspan="8" class="empty">
+                    Cargando movimientos...
+                </td>
+            </tr>
+        </tbody>
+    </table>
+</div>
+        <div class="table-footer" id="history-footer">
+</div>
     </section>
 @endsection

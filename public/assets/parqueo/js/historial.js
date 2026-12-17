@@ -27,10 +27,9 @@
 
         let tipoActual = 'cobrados';
         let registros = [];
-        let paginaActual = 1;
-        let porPagina = 10;
-        let textoBusqueda = '';
-
+       
+let dataTable = null;
+let totalGeneral = 0;
         const escapar = (valor) => {
             return String(valor ?? '').replace(/[&<>"']/g, caracter => ({
                 '&': '&amp;',
@@ -133,210 +132,97 @@
                     ? datos.registros
                     : [];
 
-                paginaActual = 1;
+                totalGeneral = Number(datos.total_general || 0);
+
                 dibujarTabla();
 
             } catch (error) {
                 console.error('Historial:', error);
 
                 registros = [];
+                totalGeneral = 0;
 
-                tbody.innerHTML = `
-                    <tr>
-                        <td colspan="8" class="history-empty history-error">
-                            ${escapar(error.message || 'No se pudieron cargar los registros.')}
-                        </td>
-                    </tr>
-                `;
-
-                actualizarResumen(0);
-            }
-        };
-
-        const filtrarLocalmente = () => {
-            const texto = textoBusqueda.trim().toLowerCase();
-
-            if (!texto) return registros;
-
-            return registros.filter(registro => {
-                const contenido = [
-                    registro.placa,
-                    registro.tipo_vehiculo,
-                    registro.categoria,
-                    registro.piso,
-                    registro.espacio,
-                    registro.ticket,
-                    registro.estado_texto,
-                    registro.metodo_pago
-                ].join(' ').toLowerCase();
-
-                return contenido.includes(texto);
-            });
-        };
-
-        const dibujarTabla = () => {
-            const filtrados = filtrarLocalmente();
-            const total = filtrados.length;
-            const paginas = Math.max(1, Math.ceil(total / porPagina));
-
-            if (paginaActual > paginas) {
-                paginaActual = paginas;
-            }
-
-            const inicio = (paginaActual - 1) * porPagina;
-            const visibles = filtrados.slice(inicio, inicio + porPagina);
-
-            if (!visibles.length) {
-                tbody.innerHTML = `
-                    <tr>
-                        <td colspan="8" class="history-empty">
-                            No hay registros para mostrar.
-                        </td>
-                    </tr>
-                `;
-
-                actualizarResumen(0);
-                dibujarPaginacion(paginas);
-                return;
-            }
-
-            tbody.innerHTML = visibles.map(registro => {
-                const estado = registro.estado || '';
-                const estadoTexto = registro.estado_texto || 'Sin estado';
-
-                let estadoClase = claseEstado(estado);
-
-                if (estadoTexto === 'Pagado') {
-                    estadoClase = 'history-status-paid';
+                if (dataTable) {
+                    dataTable.clear().draw();
                 }
 
-                const ubicacion = [
-                    registro.piso !== '—' ? registro.piso : '',
-                    registro.espacio !== '—' ? registro.espacio : ''
-                ].filter(Boolean).join(' · ') || '—';
-
-                const tipo = registro.tipo_vehiculo === 'vehiculo'
-                    ? 'Automóvil'
-                    : registro.tipo_vehiculo === 'motocicleta'
-                        ? 'Motocicleta'
-                        : '—';
-
-                return `
-                    <tr>
-                        <td>
-                            <span class="history-plate">
-                                ${escapar(registro.placa || '—')}
-                            </span>
-                            <span class="history-secondary">
-                                ${escapar(tipo)}
-                            </span>
-                        </td>
-
-                        <td>
-                            <span class="history-location">
-                                ${escapar(ubicacion)}
-                            </span>
-                        </td>
-
-                        <td>${escapar(registro.fecha_ingreso || '—')}</td>
-
-                        <td>${escapar(registro.fecha_salida || '—')}</td>
-
-                        <td>${escapar(registro.tiempo || '—')}</td>
-
-                        <td>${escapar(registro.ticket || '—')}</td>
-
-                        <td>
-                            <span class="history-status ${estadoClase}">
-                                ${escapar(estadoTexto)}
-                            </span>
-                        </td>
-
-                        <td>
-                            <span class="history-total">
-                                ${formatoMoneda(registro.total)}
-                            </span>
-                        </td>
-                    </tr>
-                `;
-            }).join('');
-
-            actualizarResumen(total);
-            dibujarPaginacion(paginas);
-        };
-
-        const actualizarResumen = (total) => {
-            let resumen = document.getElementById('history-summary');
-
-            if (!resumen) {
-                resumen = document.createElement('span');
-                resumen.id = 'history-summary';
-
-                const footer = document.querySelector(
-                    '#app[data-module="historial"] .table-footer'
-                );
-
-                if (footer) {
-                    footer.prepend(resumen);
-                }
-            }
-
-            if (resumen) {
-                resumen.textContent = `${total} registro${total === 1 ? '' : 's'}`;
+                actualizarResumen();
             }
         };
 
-        const dibujarPaginacion = (totalPaginas) => {
-            let contenedor = document.getElementById('history-pagination');
+       
+const dibujarTabla = () => {
+    if (!dataTable) {
+        dataTable = $(tabla).DataTable();
+    }
 
-            if (!contenedor) {
-                contenedor = document.createElement('div');
-                contenedor.id = 'history-pagination';
-                contenedor.className = 'history-pagination';
+    dataTable.clear();
 
-                const footer = document.querySelector(
-                    '#app[data-module="historial"] .table-footer'
-                );
+    registros.forEach(registro => {
+        const estado = registro.estado || '';
+        const estadoTexto = registro.estado_texto || 'Sin estado';
 
-                if (footer) {
-                    footer.appendChild(contenedor);
-                }
-            }
+        let estadoClase = claseEstado(estado);
 
-            if (!contenedor) return;
+        if (estadoTexto === 'Pagado') {
+            estadoClase = 'history-status-paid';
+        }
 
-            let html = `
-                <button type="button"
-                    data-page="${paginaActual - 1}"
-                    ${paginaActual === 1 ? 'disabled' : ''}>
-                    ‹
-                </button>
-            `;
+        const ubicacion = [
+            registro.piso !== '—' ? registro.piso : '',
+            registro.espacio !== '—' ? registro.espacio : ''
+        ].filter(Boolean).join(' · ') || '—';
 
-            for (let pagina = 1; pagina <= totalPaginas; pagina++) {
-                html += `
-                    <button type="button"
-                        data-page="${pagina}"
-                        class="${pagina === paginaActual ? 'active' : ''}">
-                        ${pagina}
-                    </button>
-                `;
-            }
+        const tipo = registro.tipo_vehiculo === 'vehiculo'
+            ? 'Automóvil'
+            : registro.tipo_vehiculo === 'motocicleta'
+                ? 'Motocicleta'
+                : '—';
 
-            html += `
-                <button type="button"
-                    data-page="${paginaActual + 1}"
-                    ${paginaActual === totalPaginas ? 'disabled' : ''}>
-                    ›
-                </button>
-            `;
+        dataTable.row.add([
+            `<span class="history-plate">${escapar(registro.placa || '—')}</span>
+             <span class="history-secondary">${escapar(tipo)}</span>`,
 
-            contenedor.innerHTML = html;
-        };
+            `<span class="history-location">${escapar(ubicacion)}</span>`,
+
+            escapar(registro.fecha_ingreso || '—'),
+            escapar(registro.fecha_salida || '—'),
+            escapar(registro.tiempo || '—'),
+            escapar(registro.ticket || '—'),
+
+            `<span class="history-status ${estadoClase}">
+                ${escapar(estadoTexto)}
+            </span>`,
+
+            `<span class="history-total">
+                ${formatoMoneda(registro.total)}
+            </span>`
+        ]);
+    });
+
+    dataTable.draw();
+
+    actualizarResumen();
+};
+
+
+const actualizarResumen = () => {
+    let resumen = document.getElementById('history-summary');
+
+    if (!resumen) {
+        resumen = document.createElement('div');
+        resumen.id = 'history-summary';
+        resumen.className = 'history-summary';
+
+        tabla.closest('.card').appendChild(resumen);
+    }
+
+   
+};
 
         const cambiarPestana = (tipo) => {
             tipoActual = tipo;
-            paginaActual = 1;
+          
 
             document.querySelectorAll('[data-history-tab]').forEach(boton => {
                 const activa = boton.dataset.historyTab === tipo;
@@ -354,24 +240,16 @@
             obtenerDatos();
         };
 
-        const limpiarFiltros = () => {
-            Object.values(filtros).forEach(campo => {
-                if (campo) campo.value = '';
-            });
+       const limpiarFiltros = () => {
+    Object.values(filtros).forEach(campo => {
+        if (campo) campo.value = '';
+    });
 
-            textoBusqueda = '';
-
-            const busqueda = document.getElementById('history-table-search');
-
-            if (busqueda) {
-                busqueda.value = '';
-            }
-
-            obtenerDatos();
-        };
+    obtenerDatos();
+};
 
         const exportarCSV = () => {
-            const datos = filtrarLocalmente();
+          const datos = registros;
 
             if (!datos.length) {
                 if (window.Parqueo?.notify) {
@@ -444,74 +322,6 @@
 
         // Exportar
         botonExportar?.addEventListener('click', exportarCSV);
-
-        // Búsqueda dentro de los resultados cargados
-        const footer = document.querySelector(
-            '#app[data-module="historial"] .table-footer'
-        );
-
-        if (footer && !document.getElementById('history-table-search')) {
-            const buscar = document.createElement('input');
-
-            buscar.type = 'search';
-            buscar.id = 'history-table-search';
-            buscar.placeholder = 'Buscar en resultados...';
-            buscar.setAttribute('aria-label', 'Buscar en resultados');
-            buscar.style.maxWidth = '220px';
-
-            buscar.addEventListener('input', () => {
-                textoBusqueda = buscar.value;
-                paginaActual = 1;
-                dibujarTabla();
-            });
-
-            footer.appendChild(buscar);
-        }
-
-        // Cantidad de registros por página
-        const selectorCantidad = document.createElement('select');
-
-        selectorCantidad.id = 'history-page-size';
-        selectorCantidad.setAttribute('aria-label', 'Registros por página');
-
-        [10, 25, 50, 100].forEach(cantidad => {
-            const opcion = document.createElement('option');
-            opcion.value = cantidad;
-            opcion.textContent = cantidad;
-            selectorCantidad.appendChild(opcion);
-        });
-
-        selectorCantidad.addEventListener('change', () => {
-            porPagina = Number(selectorCantidad.value) || 10;
-            paginaActual = 1;
-            dibujarTabla();
-        });
-
-        if (footer) {
-            const etiqueta = document.createElement('label');
-            etiqueta.className = 'history-page-size-label';
-            etiqueta.textContent = 'Mostrar ';
-            etiqueta.appendChild(selectorCantidad);
-            etiqueta.append(' registros');
-
-            footer.prepend(etiqueta);
-        }
-
-        // Paginación
-        document.addEventListener('click', evento => {
-            const boton = evento.target.closest(
-                '#history-pagination [data-page]'
-            );
-
-            if (!boton || boton.disabled) return;
-
-            const pagina = Number(boton.dataset.page);
-
-            if (!pagina || pagina < 1) return;
-
-            paginaActual = pagina;
-            dibujarTabla();
-        });
 
         // Ocultar estado inicialmente en las otras pestañas
         const filtroEstado = filtros.estado?.closest('.history-filter');

@@ -151,60 +151,74 @@ class ParkingController extends Controller
                 ? $porPagina
                 : 5;
 
-            $paginador = Factura::with([
-                'recepcion.auto.persona',
-            ])
-                ->when($busqueda !== '', function ($query) use ($busqueda) {
-                    $query->where(function ($filtro) use ($busqueda) {
-                        $filtro->where('numero', 'ILIKE', "%{$busqueda}%")
-                            ->orWhere('razon_social_cliente', 'ILIKE', "%{$busqueda}%")
-                            ->orWhereHas('recepcion.auto', function ($q) use ($busqueda) {
-                                $q->where('placa', 'ILIKE', "%{$busqueda}%");
-                            });
-                    });
-                })
-                ->orderByDesc('fecha_emision')
-                ->paginate($porPagina);
-
-            $datos['facturas'] = $paginador;
-
-            if ($request->ajax()) {
-                $facturas = $paginador->getCollection()->map(function ($factura) {
-                    return [
-                        'id' => $factura->id,
-                        'numero' => $factura->numero ?? 'Pendiente',
-                        'razon_social_cliente' => $factura->razon_social_cliente ?: 'Consumidor final',
-                        'placa' => $factura->recepcion?->auto?->placa ?? '—',
-                        'fecha_emision' => $factura->fecha_emision?->format('d/m/Y H:i') ?? '—',
-                        'metodo_pago' => ucfirst(str_replace('_', ' ', $factura->metodo_pago)),
-                        'monto_total' => number_format($factura->monto_total, 2, ',', '.'),
-                        'estado' => ucfirst($factura->estado),
-                        'estado_fiscal' => $factura->estadoFiscal(),
-                        'version' => $factura->version,
-                        'impresion_rollo' => route('facturas.imprimir', [$factura->id, 'rollo']),
-                        'impresion_carta' => route('facturas.imprimir', [$factura->id, 'carta']),
-                        'verificacion_siat' => $factura->xml_fiscal ? route('facturas.verificar', $factura->id) : null,
-                        'anular_url' => $factura->puedeAnular() ? route('facturas.anular', $factura->id) : null,
-                        'revertir_url' => $factura->puedeRevertirAnulacion() ? route('facturas.revertir', $factura->id) : null,
-                    ];
+           
+$query = Factura::with([
+    'recepcion.auto.persona',
+])
+    ->when($busqueda !== '', function ($query) use ($busqueda) {
+        $query->where(function ($filtro) use ($busqueda) {
+            $filtro->where('numero', 'ILIKE', "%{$busqueda}%")
+                ->orWhere('razon_social_cliente', 'ILIKE', "%{$busqueda}%")
+                ->orWhereHas('recepcion.auto', function ($q) use ($busqueda) {
+                    $q->where('placa', 'ILIKE', "%{$busqueda}%");
                 });
+        });
+    })
+    ->orderByDesc('fecha_emision');
 
-                return response()->json([
-                    'facturas' => $facturas,
-                    'resumen' => [
-                        'cantidad' => Factura::count(),
-                        'total' => (float) Factura::where('estado', 'pagada')->sum('monto_total'),
-                    ],
-                    'paginacion' => [
-                        'pagina_actual' => $paginador->currentPage(),
-                        'ultima_pagina' => $paginador->lastPage(),
-                        'por_pagina' => $paginador->perPage(),
-                        'total' => $paginador->total(),
-                        'desde' => $paginador->firstItem(),
-                        'hasta' => $paginador->lastItem(),
-                    ],
-                ]);
-            }
+// AJAX: devolver todas las facturas para DataTables.
+if ($request->ajax() && $request->boolean('all')) {
+    $facturas = $query->get();
+    $paginador = null;
+} else {
+    // Carga normal: paginación Laravel.
+    $paginador = $query->paginate($porPagina);
+    $datos['facturas'] = $paginador;
+}
+
+if ($request->ajax()) {
+    $registros = $paginador
+        ? $paginador->getCollection()
+        : $facturas;
+
+    $facturasJson = $registros->map(function ($factura) {
+        return [
+            'id' => $factura->id,
+            'numero' => $factura->numero ?? 'Pendiente',
+            'razon_social_cliente' => $factura->razon_social_cliente ?: 'Consumidor final',
+            'placa' => $factura->recepcion?->auto?->placa ?? '—',
+            'fecha_emision' => $factura->fecha_emision?->format('d/m/Y H:i') ?? '—',
+            'metodo_pago' => ucfirst(str_replace('_', ' ', $factura->metodo_pago)),
+            'monto_total' => number_format($factura->monto_total, 2, ',', '.'),
+            'estado' => ucfirst($factura->estado),
+            'estado_fiscal' => $factura->estadoFiscal(),
+            'tipo_facturacion' => $factura->tipo_facturacion,
+            'version' => $factura->version,
+            'impresion_rollo' => route('facturas.imprimir', [$factura->id, 'rollo']),
+            'impresion_carta' => route('facturas.imprimir', [$factura->id, 'carta']),
+            'verificacion_siat' => $factura->xml_fiscal ? route('facturas.verificar', $factura->id) : null,
+            'anular_url' => $factura->puedeAnular() ? route('facturas.anular', $factura->id) : null,
+            'revertir_url' => $factura->puedeRevertirAnulacion() ? route('facturas.revertir', $factura->id) : null,
+        ];
+    });
+
+    return response()->json([
+        'facturas' => $facturasJson,
+        'resumen' => [
+            'cantidad' => Factura::count(),
+            'total' => (float) Factura::where('estado', 'pagada')->sum('monto_total'),
+        ],
+        'paginacion' => $paginador ? [
+            'pagina_actual' => $paginador->currentPage(),
+            'ultima_pagina' => $paginador->lastPage(),
+            'por_pagina' => $paginador->perPage(),
+            'total' => $paginador->total(),
+            'desde' => $paginador->firstItem(),
+            'hasta' => $paginador->lastItem(),
+        ] : null,
+    ]);
+}
+
 
             $datos['resumenFacturas'] = [
                 'cantidad' => Factura::count(),

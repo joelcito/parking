@@ -21,6 +21,7 @@
         'personas',
         'cobros',
         'historial',
+        'cajas',
     ]))
         <script src="{{ asset('assets/parqueo/js/demo.js') }}"></script>
     @endif
@@ -45,6 +46,9 @@
     @endif
     @if (($module ?? '') === 'historial')
     <script src="{{ asset('assets/parqueo/js/historial.js') }}?v={{ filemtime(public_path('assets/parqueo/js/historial.js')) }}"></script>
-@endif
+    @endif
+    @if (($module ?? '') === 'cajas')
+   <script src="{{ asset('assets/parqueo/js/caja.js') }}?v={{ filemtime(public_path('assets/parqueo/js/caja.js')) }}"></script>
+    @endif
 @endpush
 

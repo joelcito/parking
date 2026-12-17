@@ -1,13 +1,13 @@
 @extends('layouts.app')
 @section('page-actions')
-    <button class="button" data-action="barrier">
+    {{-- <button class="button" data-action="barrier">
         @include('partials.icon', ['name' => 'barrier'])
         Abrir brazo
-    </button>
-    <button class="button" data-action="cash-close">
+    </button> --}}
+    {{-- <button class="button" data-action="cash-close">
         @include('partials.icon', ['name' => 'wallet'])
         Cierre de caja
-    </button>
+    </button> --}}
 @endsection
 @section('content')
     @include('partials.page-heading', [
@@ -92,10 +92,10 @@
                         Control de acceso
                     </small>
                 </div>
-                <button class="button" data-action="barrier">
+                {{-- <button class="button" data-action="barrier">
                     @include('partials.icon', ['name' => 'barrier'])
                     Abrir brazo
-                </button>
+                </button> --}}
             </div>
         </section>
     </div>
@@ -124,7 +124,7 @@
 
                 <tbody id="reception-vehicles">
                     <tr>
-                        <td colspan="6" class="text-muted">
+                        <td colspan="5" class="text-muted">
                             Cargando vehículos...
                         </td>
                     </tr>
@@ -545,120 +545,126 @@
     outline-offset: 2px;
 }
 
-
 /* ========================================
-   DISPONIBILIDAD DEL PARQUEO - COMPACTO
-   ======================================== */
+   DISPONIBILIDAD DEL PARQUEO
+======================================== */
 
 .reception-layout > .card {
     min-width: 0;
 }
 
 .reception-layout > .card .card-header {
-    padding: 11px 14px;
-    min-height: 42px;
+    padding: 16px 20px;
+    min-height: 55px;
 }
 
 .reception-layout > .card .card-title {
-    font-size: 13px;
-    gap: 7px;
+    font-size: 17px;
+    gap: 10px;
 }
 
 .reception-layout > .card .card-meta {
-    font-size: 11px;
+    font-size: 13px;
 }
 
 #reception-parking-map {
-    padding: 10px;
-    max-height: 480px;
+    padding: 16px;
+    max-height: 550px;
     overflow-y: auto;
 }
 
 #reception-parking-map .floor-section {
-    padding: 9px;
-    margin-bottom: 8px;
-    border-radius: 7px;
+    padding: 16px;
+    margin-bottom: 12px;
+    border-radius: 9px;
 }
 
 #reception-parking-map .floor-header {
-    gap: 8px;
-    margin-bottom: 7px;
+    gap: 14px;
+    margin-bottom: 12px;
 }
 
 #reception-parking-map .floor-title {
-    gap: 2px;
-}
-
-#reception-parking-map .floor-title h3 {
-    font-size: 14px;
-}
-
-#reception-parking-map .floor-title p {
-    font-size: 10px;
-}
-
-#reception-parking-map .floor-title-with-status {
-    gap: 6px;
-}
-
-#reception-parking-map .floor-stats {
     gap: 5px;
 }
 
+#reception-parking-map .floor-title h3 {
+    font-size: 18px;
+}
+
+#reception-parking-map .floor-title p {
+    font-size: 13px;
+}
+
+#reception-parking-map .floor-title-with-status {
+    gap: 10px;
+}
+
+#reception-parking-map .floor-stats {
+    gap: 10px;
+}
+
 #reception-parking-map .stat-box {
-    min-width: 65px;
-    padding: 5px 7px;
+    min-width: 95px;
+    padding: 10px 14px;
 }
 
 #reception-parking-map .stat-number {
-    font-size: 15px;
-    margin-bottom: 1px;
+    font-size: 22px;
+    margin-bottom: 3px;
 }
 
 #reception-parking-map .stat-label {
-    font-size: 9px;
-}
-
-#reception-parking-map .reception-spaces-grid {
-    grid-template-columns: repeat(auto-fill, 75px);
-    gap: 7px;
-    padding: 5px;
-}
-
-#reception-parking-map .reception-space {
-    width: 75px;
-    min-height: 65px;
-    padding: 5px;
-    font-size: 11px;
-}
-
-#reception-parking-map .reception-space small {
-    font-size: 9px;
-}
-
-/* Barrera compacta */
-.barrier-card {
-    padding: 9px 12px;
-    gap: 9px;
-}
-
-.barrier-icon {
-    width: 32px;
-    height: 32px;
-}
-
-.barrier-text strong {
     font-size: 12px;
 }
 
+#reception-parking-map .reception-spaces-grid {
+    grid-template-columns: repeat(auto-fill, 100px);
+    gap: 12px;
+    padding: 10px;
+}
+
+#reception-parking-map .reception-space {
+    width: 100px;
+    min-height: 85px;
+    padding: 8px;
+    font-size: 14px;
+}
+
+#reception-parking-map .reception-space small {
+    font-size: 11px;
+}
+
+/* Barrera */
+.barrier-card {
+    padding: 14px 18px;
+    gap: 12px;
+}
+
+.barrier-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.barrier-icon svg {
+    width: 55px;
+    height: 55px;
+}
+
+.barrier-text strong {
+    font-size: 16px;
+}
+
 .barrier-text small {
-    font-size: 10px;
+    font-size: 12px;
 }
 
 .barrier-card .button {
-    padding: 6px 10px;
-    min-height: 32px;
-    font-size: 11px;
+    padding: 8px 12px;
+    min-height: 38px;
+    font-size: 13px;
 }
 
 
@@ -763,5 +769,10 @@ body .card:has(#reception-vehicles) .table-footer {
     font-size: 11px;
     color: #9ca3af;
 }
-
+/* AGRANDAR ICONOS DE LOS ESPACIOS */
+#reception-parking-map .reception-space {
+    width: 105px;
+    min-height: 80px;
+    font-size: 16px !important;
+}
 </style>

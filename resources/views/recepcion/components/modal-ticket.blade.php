@@ -41,9 +41,9 @@
         </div>
 
         <div class="modal-actions">
-            <button class="button primary" id="ticket-print-button" type="button" data-action="print">
+            {{-- <button class="button primary" id="ticket-print-button" type="button" data-action="print">
                 Imprimir
-            </button>
+            </button> --}}
             <button class="button" data-action="close" type="button">
                 Cerrar
             </button>
@@ -119,13 +119,13 @@
         </div>
 
         <div class="modal-actions">
-            <button
+            {{-- <button
                 class="button primary"
               id="ticket-salida-print-button"
                 type="button"
                 data-action="print-qz">
                 Imprimir
-            </button>
+            </button> --}}
 
             <button class="button" data-action="close" type="button">
                 Cerrar

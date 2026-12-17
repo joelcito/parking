@@ -245,6 +245,7 @@ public function consultarPorPlaca(Request $request): JsonResponse
             'ya_en_parqueo' => true,
             'reservado' => false,
             'bloqueado' => true,
+            'tipo' => $auto?->tipo,
             'message' => 'Este vehículo ya se encuentra en el parqueo.',
         ]);
     }
@@ -257,6 +258,7 @@ public function consultarPorPlaca(Request $request): JsonResponse
             'ya_en_parqueo' => !$reservado,
             'reservado' => $reservado,
             'bloqueado' => true,
+            'tipo' => $auto?->tipo,
             'espacio' => [
                 'id' => $espacio->id,
                 'codigo' => $espacio->codigo,
@@ -276,6 +278,7 @@ public function consultarPorPlaca(Request $request): JsonResponse
         'ya_en_parqueo' => false,
         'reservado' => false,
         'bloqueado' => false,
+        'tipo' => $auto?->tipo,
         'message' => 'Matrícula disponible para registrar el ingreso.',
     ]);
 }
@@ -305,12 +308,20 @@ public function consultarPorPlaca(Request $request): JsonResponse
                 'espacio_id' => ['required', 'integer', 'exists:espacios,id'],
             ]);
 
-                    try {
-                        $recepcion = DB::transaction(function () use ($validated) {
-                            $usuarioId = auth()->id();
+            try {
+            $recepcion = DB::transaction(function () use ($validated) {
+            $caja = \App\Models\Caja::abierta()
+                ->lockForUpdate()
+                ->first();
 
-                        $categoria = $validated['categoria_parqueo'];
+            if (!$caja) {
+                throw new \DomainException(
+                    'No se puede recepcionar vehículos. Primero debe abrir una caja.'
+                );
+            }
 
+            $usuarioId = auth()->id();
+            $categoria = $validated['categoria_parqueo'];
             $placa = strtoupper(
                 preg_replace('/\s+/', '', trim($validated['placa']))
             );

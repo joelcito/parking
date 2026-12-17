@@ -99,6 +99,12 @@ function imprimirComprobanteSalida(datos) {
 
 
 
+function fechaOrdenable(fecha) {
+    const [dia, mes, resto] = fecha.split('/');
+    const [anio, hora] = resto.split(' ');
+
+    return `${anio}-${mes}-${dia} ${hora}`;
+}
 
 function mostrarRecepciones(recepciones) {
     const $tbody = $('#charges-tbody');
@@ -134,7 +140,8 @@ function mostrarRecepciones(recepciones) {
             accion = esCliente
                 ? `
                     <button type="button" class="text-button btn-charge"
-                            data-charge="${recepcion.id}">
+                            data-charge="${recepcion.id}"
+                            data-tipo="${recepcion.tipo || ''}">
                         <i class="fas fa-wallet"></i>
                         <span>Cobrar</span>
                     </button>
@@ -151,7 +158,7 @@ function mostrarRecepciones(recepciones) {
             factura.estado === 'pagada' &&
             factura.estado_facturacion === 'pendiente'
         ) {
-           estadoTexto = 'Pagado · Pendiente de factura';
+            estadoTexto = 'Pagado · Pendiente de factura';
 
             accion = `
                 <button type="button" class="text-button btn-emit-invoice"
@@ -160,14 +167,9 @@ function mostrarRecepciones(recepciones) {
                     <span>Emitir factura</span>
                 </button>
             `;
-        } else if (
-            factura &&
-            factura.estado === 'pagada'
-        ) {
+        } else if (factura && factura.estado === 'pagada') {
             estadoTexto = 'Pagado · Facturado';
-            accion = `
-                <span class="badge">Facturado</span>
-            `;
+            accion = `<span class="badge">Facturado</span>`;
         } else if (factura && factura.estado === 'anulada') {
             estadoTexto = 'Finalizado · Factura anulada';
             accion = '—';
@@ -189,7 +191,9 @@ function mostrarRecepciones(recepciones) {
                     <span style="color:#b7bec8"> / </span>
                     ${escaparHtml(recepcion.espacio)}
                 </td>
-                <td>${escaparHtml(recepcion.fecha_hora_ingreso)}</td>
+                <td data-order="${fechaOrdenable(recepcion.fecha_hora_ingreso)}">
+                    ${escaparHtml(recepcion.fecha_hora_ingreso)}
+                </td>
                 <td>TK-${escaparHtml(recepcion.numero_ticket)}</td>
                 <td>
                     <span class="badge">${escaparHtml(estadoTexto)}</span>
@@ -203,42 +207,30 @@ function mostrarRecepciones(recepciones) {
 }
 
 
+
         function cargarRecepciones() {
-        const tabla = $('#charges-table');
+    const $tabla = $('#charges-table');
+    const tabla = $tabla[0];
 
-        request({
-            url: urls.listado,
-            method: 'GET',
-            data: {
-                all: 1
-            }
-        })
-        .done(function (response) {
-            if ($.fn.DataTable.isDataTable(tabla)) {
-                tabla.DataTable().destroy();
-            }
-            mostrarRecepciones(response.recepciones);
-            tabla.DataTable({
-                pageLength: 10,
-                lengthMenu: [10, 25, 50, 100],
-                ordering: true,
-order: [[2, 'desc']],
-                searching: true,
-                language: {
-                    url: '//cdn.datatables.net/plug-ins/1.13.8/i18n/es-ES.json'
-                },
-                columnDefs: [
-                    {
-                        orderable: false,
-                        searchable: false,
-                        targets: [5]
-                    }
-                ]
-            });
+    request({
+        url: urls.listado,
+        method: 'GET',
+        data: { all: 1 }
+    })
+    .done(function (response) {
 
-        })
-        .fail(mostrarErrores);
-    }
+        if ($.fn.dataTable.isDataTable(tabla)) {
+            $tabla.DataTable().destroy();
+        }
+
+        mostrarRecepciones(response.recepciones || []);
+
+        window.Parqueo.initWidgets($tabla.closest('.table-wrap'));
+        $tabla.DataTable().order([[2, 'desc']]).draw();
+
+    })
+    .fail(mostrarErrores);
+}
         function limpiarImportes() {
             $('#charge-duration').text('—');
             $('#charge-subtotal').text(formatoMoneda(0));
@@ -303,7 +295,7 @@ function prepararBotonSalidaTolerancia() {
                 url: urls.calcular(recepcionActual),
                 method: 'GET',
                data: {
-                    requiere_factura: $('#charge-requires-invoice').val() || 1,
+                    requiere_factura: $('input[name="requiere_factura"]:checked').val() || 1,
                     ticket_perdido: ticketPerdido ? 1 : 0,
                     tipo_facturacion: $('#charge-emission').val() || 'online'
                 }
@@ -422,7 +414,7 @@ if (modoFormulario === 'cobro') {
             $('#charge-card-section').prop('hidden', !tarjeta);
             $('#charge-card-number').prop('disabled', !tarjeta).prop('required', tarjeta);
         });
-        $(document).on('change', '#charge-requires-invoice', function () {
+        $(document).on('change', 'input[name="requiere_factura"]', function () {
     const requiereFactura = $(this).val() === '1';
 
     $('#charge-fiscal-fields').prop('hidden', !requiereFactura);
@@ -560,7 +552,7 @@ if (modoFormulario === 'cobro') {
             $('#charge-submit-button').text('Confirmar cobro');
             $('#charge-factura-id').val('');
 
-            $('#charge-requires-invoice').prop('disabled', false);
+            $('input[name="requiere_factura"]').prop('disabled', false);
             $('#charge-ticket-lost').prop('disabled', false);
             $('#payment').prop('disabled', false);
             calculoValido = false;
@@ -599,7 +591,20 @@ if (modoFormulario === 'cobro') {
             $('#charge-offline-section').prop('hidden', true).prop('disabled', true);
             $('#payment').trigger('change');
             const $fila = $(this).closest('tr');
+
+            // Obtener y mostrar el tipo de vehículo.
+            const tipoVehiculo = $(this).data('tipo');
+
+            $('#charge-vehicle-type').text(
+                tipoVehiculo === 'motocicleta'
+                    ? 'Motocicleta'
+                    : tipoVehiculo === 'vehiculo'
+                        ? 'Automóvil'
+                        : '—'
+            );
+
             $('#charge-recepcion-id').val(recepcionActual);
+
             $('#charge-plate').text(
                 $fila.find('.plate').text().trim() || '—'
             );
@@ -611,7 +616,9 @@ if (modoFormulario === 'cobro') {
             );
 
             limpiarImportes();
-            $('#charge-requires-invoice').val('1').trigger('change');
+            $('input[name="requiere_factura"][value="1"]')
+            .prop('checked', true)
+            .trigger('change');
 
         });
         $(document).on(
@@ -738,8 +745,8 @@ $(document).on('submit', '#charge-form', function (event) {
     }
 
 
-    const requiereFactura =
-        $('#charge-requires-invoice').val() === '1';
+   const requiereFactura =
+    $('input[name="requiere_factura"]:checked').val() === '1';
 
     if (!recepcionActual) {
         notify('No se identificó la recepción que se desea cobrar.', 'error');

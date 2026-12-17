@@ -176,7 +176,8 @@ class EmisionFacturaTest extends TestCase
         $this->view('cobros.components.modal-charge')->assertDontSee('IVA (13%)')->assertDontSee('charge-iva-line');
 
         config(['control.VERSION' => 'V3']);
-        $this->view('cobros.components.modal-charge')->assertSee('IVA (13%)')->assertSee('charge-iva-line');
+        $this->view('cobros.components.modal-charge')->assertSee('IVA (13%) incluido')->assertSee('Subtotal neto')
+            ->assertDontSee('referencial')->assertDontSee('charge-fiscal-summary')->assertDontSee('Descuento');
     }
 
     public function test_aceptacion_v2_guarda_detalles_despues_de_emitir(): void
@@ -239,21 +240,43 @@ class EmisionFacturaTest extends TestCase
         $this->assertEquals($precio, (float) $factura->monto_total);
     }
 
+    public function test_no_se_admiten_descuentos_en_cobros(): void
+    {
+        $this->getJson('/parqueo/cobros/1/calcular?descuento=1')->assertJsonValidationErrors('descuento');
+        $this->postJson('/parqueo/cobros/1/confirmar', array_merge($this->datos(), ['descuento' => 1]))->assertJsonValidationErrors('descuento');
+        $this->assertDatabaseCount('facturas', 0);
+    }
+
+    #[TestWith([240])]
+    #[TestWith([360])]
+    public function test_dentro_de_tolerancia_no_se_factura_cero(int $segundos): void
+    {
+        DB::table('configuraciones_cobro')->update(['minutos_tolerancia' => 6]);
+        $this->recepcion->update(['fecha_hora_ingreso' => now()->subSeconds($segundos)]);
+        $this->transporte->shouldNotReceive('ejecutar');
+        $this->getJson('/parqueo/cobros/1/calcular?requiere_factura=1&tipo_facturacion=online')->assertOk()
+            ->assertJsonPath('data.puede_salir_sin_cobro', true)->assertJsonPath('data.monto_total', 0)
+            ->assertJsonPath('data.facturacion', null);
+        $this->postJson('/parqueo/cobros/1/confirmar', $this->datos())->assertUnprocessable();
+        $this->assertDatabaseCount('facturas', 0);
+        Storage::disk('local')->assertMissing('emisiones/recepcion-1.json');
+        $this->getJson('/parqueo/cobros/1/calcular?requiere_factura=0&ticket_perdido=1')->assertOk()
+            ->assertJsonPath('data.puede_salir_sin_cobro', false)->assertJsonPath('data.monto_total', 10);
+    }
+
     #[TestWith([5, '4.42', '0.57'])]
     #[TestWith([7, '6.19', '0.80'])]
-    public function test_prueba_manual_v3_conserva_tarifa_solo_en_piloto(int $tarifa, string $neto, string $iva): void
+    public function test_v3_en_linea_mantiene_total_al_superar_tolerancia(int $tarifa, string $neto, string $iva): void
     {
         config(['control.VERSION' => 'V3']);
         foreach (['cufds', 'cuis', 'url_apis_servicios_siat'] as $tabla) {
             DB::table($tabla)->update(['version' => 'V3']);
         }
+        DB::table('configuraciones_cobro')->update(['minutos_tolerancia' => 6]);
+        $this->recepcion->update(['fecha_hora_ingreso' => now()->subSeconds(361)]);
         DB::table('tarifarios')->update(['precio' => $tarifa]);
-        $url = '/parqueo/cobros/1/confirmar';
-        $datos = $this->datos() + ['prueba_redondeo' => $tarifa];
-        $this->postJson($url, $datos)->assertUnprocessable();
-        DB::table('url_apis_servicios_siat')->update(['url_servicio' => 'https://pilotosiatservicios.impuestos.gob.bo/sfd/ServicioFacturacionCompraVenta?wsdl']);
-        $this->postJson($url, $this->datos())->assertUnprocessable();
-        $this->postJson($url, $this->datos() + ['prueba_redondeo' => $tarifa === 5 ? 7 : 5])->assertUnprocessable();
+        $this->getJson('/parqueo/cobros/1/calcular?requiere_factura=0')->assertOk()
+            ->assertJsonPath('data.puede_salir_sin_cobro', false)->assertJsonPath('data.monto_total', $tarifa);
         $this->transporte->shouldReceive('ejecutar')->once()->withArgs(function ($metodo, $nombre, $solicitud, $version) use ($tarifa, $neto, $iva): bool {
             $xml = simplexml_load_string(gzdecode($solicitud['archivo']));
             $this->assertSame($neto, (string) $xml->cabecera->totalPrecioNeto);
@@ -263,26 +286,32 @@ class EmisionFacturaTest extends TestCase
 
             return $metodo === 'recepcionFactura' && $version === 'V3';
         })->andReturn($this->respuesta(908));
-        $this->postJson($url, $datos)->assertOk()->assertJsonPath('data.monto_total', $tarifa.'.00');
+        $this->postJson('/parqueo/cobros/1/confirmar', $this->datos())
+            ->assertOk()->assertJsonPath('data.monto_total', $tarifa.'.00');
     }
 
     #[TestWith([5, 4.42, 0.57, false])]
     #[TestWith([7, 6.19, 0.80, false])]
     #[TestWith([5, 4.42, 0.57, true])]
     #[TestWith([7, 6.19, 0.80, true])]
-    public function test_v3_conserva_la_tarifa_y_avisa_si_no_cuadra_el_iva(int $tarifa, float $neto, float $iva, bool $offline): void
+    public function test_v3_conserva_la_tarifa_y_respeta_el_estado_del_siat(int $tarifa, float $neto, float $iva, bool $offline): void
     {
         config(['control.VERSION' => 'V3']);
         foreach (['cufds', 'cuis', 'url_apis_servicios_siat'] as $tabla) {
             DB::table($tabla)->update(['version' => 'V3']);
         }
         DB::table('tarifarios')->update(['precio' => $tarifa]);
-        $this->transporte->shouldNotReceive('ejecutar');
+        if ($offline) {
+            $this->transporte->shouldNotReceive('ejecutar');
+        } else {
+            $this->transporte->shouldReceive('ejecutar')->once()->andReturn($this->respuesta(902, false));
+        }
         $calculo = app(FacturaService::class)->calcularMontoACobrar($this->recepcion);
         $this->assertEquals($tarifa, $calculo['monto_total']);
         $this->assertSame($neto, $calculo['precio_neto']);
         $this->assertSame($iva, $calculo['iva']);
-        $this->assertStringContainsString('La tarifa se mantiene', $calculo['aviso_emision']);
+        $this->assertSame($tarifa === 5 ? 0.58 : 0.81, $calculo['iva_incluido']);
+        $this->assertEquals($tarifa, round($calculo['precio_neto'] + $calculo['iva_incluido'], 2));
         $datos = $this->datos();
         if ($offline) {
             $datos['tipo_facturacion'] = 'offline';
@@ -291,27 +320,70 @@ class EmisionFacturaTest extends TestCase
             $datos['fecha_emision_offLine'] = now('America/La_Paz')->format('Y-m-d');
             $datos['hora_emision_offLine'] = now('America/La_Paz')->subMinute()->format('H:i');
         }
-        $this->postJson('/parqueo/cobros/1/confirmar', $datos)->assertStatus(422)->assertJsonPath('message', $calculo['aviso_emision']);
+        $respuesta = $this->postJson('/parqueo/cobros/1/confirmar', $datos);
+        if ($offline) {
+            $respuesta->assertOk()->assertJsonPath('data.estado_siat', 'pendiente_envio');
+            $xml = simplexml_load_string(Factura::firstOrFail()->xml_fiscal);
+            $this->assertEquals($tarifa, (float) $xml->cabecera->montoaPagar);
+            $this->assertEquals($neto, (float) $xml->cabecera->totalPrecioNeto);
+            $this->assertEquals($iva, (float) $xml->cabecera->iva);
+
+            return;
+        }
+        $respuesta->assertUnprocessable();
         $this->assertDatabaseCount('facturas', 0);
-        Storage::disk('local')->assertMissing('emisiones/recepcion-1.json');
+        $this->assertSame('activo', $this->recepcion->fresh()->estado);
     }
 
-    #[TestWith([false, 85, 15, 1.73, 'PARQUEO'])]
-    #[TestWith([true, 0, 10, 1.15, 'TICKET'])]
-    public function test_v3_desglosa_el_iva_despues_del_descuento_o_del_ticket_perdido(bool $perdido, int $descuento, int $total, float $iva, string $producto): void
+    public function test_v3_offline_emite_solo_la_multa_configurada(): void
     {
         config(['control.VERSION' => 'V3']);
         foreach (['cufds', 'cuis', 'url_apis_servicios_siat'] as $tabla) {
             DB::table($tabla)->update(['version' => 'V3']);
         }
+        DB::table('configuraciones_cobro')->update(['recargo_ticket_extraviado' => 50]);
+        $this->transporte->shouldNotReceive('ejecutar');
+        $this->postJson('/parqueo/cobros/1/confirmar', array_merge($this->datos(), [
+            'ticket_perdido' => true, 'tipo_facturacion' => 'offline', 'cufd_offLine' => 1, 'uso_cafc' => 'No',
+            'fecha_emision_offLine' => now('America/La_Paz')->format('Y-m-d'),
+            'hora_emision_offLine' => now('America/La_Paz')->subMinute()->format('H:i'),
+        ]))->assertOk()->assertJsonPath('data.monto_total', '50.00');
+        $xml = simplexml_load_string(Factura::firstOrFail()->xml_fiscal);
+        $this->assertCount(1, $xml->detalle);
+        $this->assertSame('TICKET', (string) $xml->detalle->codigoProducto);
+        $this->assertSame('44.25', (string) $xml->detalle->subTotal);
+        $this->assertSame('5.75', (string) $xml->cabecera->iva);
+        $this->assertSame('50.00', (string) $xml->cabecera->montoaPagar);
+    }
+
+    #[TestWith(['V3', false, 13, 1.50, 'PARQUEO'])]
+    #[TestWith(['V3', true, 50, 5.75, 'TICKET'])]
+    #[TestWith(['V2', true, 50, 0.0, 'TICKET'])]
+    public function test_la_multa_configurada_reemplaza_toda_la_estadia(string $version, bool $perdido, int $total, float $iva, string $producto): void
+    {
+        config(['control.VERSION' => $version]);
+        foreach (['cufds', 'cuis', 'url_apis_servicios_siat'] as $tabla) {
+            DB::table($tabla)->update(['version' => $version]);
+        }
+        $this->recepcion->update(['fecha_hora_ingreso' => now()->subHours(3)]);
+        DB::table('tarifarios')->update(['precio' => 13]);
+        DB::table('configuraciones_cobro')->update(['recargo_ticket_extraviado' => 50]);
         $this->transporte->shouldReceive('ejecutar')->once()->andReturn($this->respuesta(908));
         $this->postJson('/parqueo/cobros/1/confirmar', array_merge($this->datos(), [
-            'ticket_perdido' => $perdido, 'descuento' => $descuento,
-        ]))->assertOk();
+            'ticket_perdido' => $perdido,
+        ]))->assertOk()->assertJsonPath('data.monto_total', $total.'.00');
+        $this->assertDatabaseHas('facturas', ['subtotal' => $perdido ? 0 : 13, 'multa_ticket_perdido' => $perdido ? 50 : 0, 'descuento' => 0, 'monto_total' => $total]);
         $xml = simplexml_load_string(Factura::firstOrFail()->xml_fiscal);
         $cabecera = $xml->cabecera;
         $this->assertCount(1, $xml->detalle);
         $this->assertSame($producto, (string) $xml->detalle->codigoProducto);
+        $this->assertEquals(0, (float) $cabecera->descuentoAdicional);
+        $this->assertEquals($total - $iva, (float) $xml->detalle->subTotal);
+        if ($version === 'V2') {
+            $this->assertEquals($total, (float) $cabecera->montoTotal);
+
+            return;
+        }
         $this->assertEquals($total, (float) $cabecera->montoaPagar);
         $this->assertSame($iva, round((float) $cabecera->iva, 2));
         $this->assertEqualsWithDelta((float) $cabecera->totalPrecioNeto, (float) $xml->detalle->subTotal - (float) $cabecera->descuentoAdicional, 0.00001);

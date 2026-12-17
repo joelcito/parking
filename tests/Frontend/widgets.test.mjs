@@ -136,19 +136,46 @@ async function chargeBrowser(offlineConfigurado = false, importes = {}) {
     return { ...context, confirmation, printWindow, opens };
 }
 
-test('V3 warns before issuing and leaves the configured price unchanged', async () => {
-    const { dom, $, opens } = await chargeBrowser(false, { subtotal: 7, monto_total: 7, precio_neto: 6.19, iva: 0.80, aviso_emision: 'Revisa el importe' });
+test('lost ticket displays only the configured replacement charge', async () => {
+    const { dom, $ } = await chargeBrowser(false, { ticket_perdido: true, subtotal: 0, multa: 50, monto_total: 50, precio_neto: 44.25, iva: 5.75 });
     try {
-        assert.equal($('#charge-emission-warning').text(), 'Revisa el importe');
-        assert.equal($('#charge-emission-warning').prop('hidden'), false);
+        assert.equal($('#charge-concept').text(), 'Multa por ticket extraviado');
+        assert.match($('#charge-total').text(), /50[,.]00/);
+        assert.match($('#charge-net').text(), /44[,.]25/);
+        assert.match($('#charge-iva').text(), /5[,.]75/);
+        assert.equal($('#charge-discount-display, #charge-surcharge').length, 0);
+    } finally { dom.window.close(); }
+});
+
+test('within tolerance the modal offers a free exit and hides invoice and payment controls', async () => {
+    const { dom, $ } = await chargeBrowser(false, { subtotal: 0, monto_total: 0, puede_salir_sin_cobro: true, minutos_tolerancia: 6 });
+    try {
+        assert.equal($('#charge-submit-button').prop('hidden'), true);
+        assert.equal($('#charge-exit-tolerance').prop('hidden'), false);
+        assert.equal($('#charge-fiscal-fields').css('display'), 'none');
+        assert.equal($('#payment').closest('.charge-billing-field').css('display'), 'none');
+        assert.match($('#datos-coneccion').text(), /6 min/);
+    } finally { dom.window.close(); }
+});
+
+test('V3 submits the configured price without a pilot checkbox', async () => {
+    const { dom, $, opens } = await chargeBrowser(false, { subtotal: 7, monto_total: 7, precio_neto: 6.19, iva_incluido: 0.81, iva: 0.80 });
+    try {
+        assert.equal($('#charge-emission-warning, #charge-pilot-confirm').length, 0);
         assert.match($('#charge-total').text(), /7[,.]00/);
+        assert.match($('#charge-net').text(), /6[,.]19/);
+        assert.match($('#charge-iva').text(), /0[,.]81/);
         $('#charge-form').trigger('submit');
-        assert.equal(opens.length, 0);
-        $('#charge-emission-warning').attr('data-piloto', '1');
-        dom.window.confirm = () => false;
-        $('#charge-form').trigger('submit');
-        assert.equal(opens.length, 0);
-        dom.window.confirm = () => true;
+        assert.equal(opens.length, 1);
+    } finally { dom.window.close(); }
+});
+
+test('V3 splits the five boliviano tariff without losing a cent', async () => {
+    const { dom, $, opens } = await chargeBrowser(false, { subtotal: 5, monto_total: 5, precio_neto: 4.42, iva_incluido: 0.58, iva: 0.57 });
+    try {
+        assert.match($('#charge-net').text(), /4[,.]42/);
+        assert.match($('#charge-iva').text(), /0[,.]58/);
+        assert.match($('#charge-total').text(), /5[,.]00/);
         $('#charge-form').trigger('submit');
         assert.equal(opens.length, 1);
     } finally { dom.window.close(); }
@@ -156,12 +183,13 @@ test('V3 warns before issuing and leaves the configured price unchanged', async 
 
 test('V3 shows the net price and included VAT without increasing the parking charge', async () => {
     for (const offline of [false, true]) {
-        const { dom, $ } = await chargeBrowser(offline, { subtotal: 8, monto_total: 8, precio_neto: 7.08, iva: 0.92 });
+        const { dom, $ } = await chargeBrowser(offline, { subtotal: 30, monto_total: 30, precio_neto: 26.55, iva: 3.45 });
         try {
-            assert.match($('#charge-net').text(), /7[,.]08/);
-            assert.match($('#charge-iva').text(), /0[,.]92/);
+            assert.match($('#charge-net').text(), /26[,.]55/);
+            assert.match($('#charge-iva').text(), /3[,.]45/);
+            assert.equal($('#charge-fiscal-summary').length, 0);
             assert.equal($('#charge-rounding-line').length, 0);
-            assert.match($('#charge-total').text(), /8[,.]00/);
+            assert.match($('#charge-total').text(), /30[,.]00/);
         } finally { dom.window.close(); }
     }
 });

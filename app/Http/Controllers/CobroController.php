@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\AsignacionEspacio;
-use App\Models\ConfiguracionCobro;
 use App\Models\ConfiguracionParqueo;
 use App\Models\Cufd;
 use App\Models\Cuis;
@@ -17,9 +16,9 @@ use App\Services\EmisionFacturaService;
 use App\Services\EventoSignificativoService;
 use App\Services\FacturaService;
 use App\Services\RecepcionService;
-use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -258,7 +257,7 @@ class CobroController extends Controller
                     'multa' => $resultado['multa'],
                     'iva' => $resultado['iva'],
                     'precio_neto' => $resultado['precio_neto'] ?? null,
-                    'aviso_emision' => $resultado['aviso_emision'] ?? null,
+                    'iva_incluido' => $resultado['iva_incluido'] ?? null,
                     'monto_total' => $factura->monto_total,
                     'minutos_estancia' => $resultado['minutos_estancia'] ?? null,
                     'cobro' => $resultado['cobro'],
@@ -387,7 +386,6 @@ class CobroController extends Controller
             $requiereOffline = $request->input('tipo_facturacion') === 'offline';
 
             $datos = $request->validate([
-                'prueba_redondeo' => ['nullable', 'integer', 'in:5,7'],
                 'nit_cliente' => [
                     'required',
                     'string',
@@ -575,7 +573,7 @@ class CobroController extends Controller
 
         $datos = $request->validate([
             'ticket_perdido' => ['nullable', 'boolean'],
-            'descuento' => ['nullable', 'numeric', 'min:0'],
+            'descuento' => ['nullable', 'numeric', 'in:0'],
             'requiere_factura' => ['required', 'boolean'],
             'tipo_facturacion' => [
                 'nullable',
@@ -601,30 +599,6 @@ class CobroController extends Controller
             ], 422);
         }
 
-        $configuracionCobro = ConfiguracionCobro::where(
-            'tipo_vehiculo',
-            $recepcion->auto->tipo
-        )
-            ->where('estado', true)
-            ->first();
-
-        if (! $configuracionCobro) {
-            return response()->json([
-                'success' => false,
-                'message' => 'No existe una configuración de cobro activa para este tipo de vehículo.',
-            ], 422);
-        }
-
-        $minutosTolerancia = (int) $configuracionCobro->minutos_tolerancia;
-
-        $segundosEstancia = Carbon::parse(
-            $recepcion->fecha_hora_ingreso
-        )->diffInSeconds(now());
-
-        $segundosTolerancia = $minutosTolerancia * 60;
-
-        $puedeSalirSinCobro = $segundosEstancia <= $segundosTolerancia;
-
         try {
             $resultado = $facturaService->calcularMontoACobrar(
                 $recepcion,
@@ -632,7 +606,9 @@ class CobroController extends Controller
                 (float) ($datos['descuento'] ?? 0)
             );
 
-            if (! $request->boolean('requiere_factura')) {
+            $puedeSalirSinCobro = $resultado['puede_salir_sin_cobro'];
+            $minutosTolerancia = $resultado['minutos_tolerancia'];
+            if ($puedeSalirSinCobro || ! $request->boolean('requiere_factura')) {
                 return response()->json([
                     'success' => true,
                     'message' => 'Importe calculado correctamente.',
@@ -647,7 +623,7 @@ class CobroController extends Controller
                         'monto_total' => $resultado['monto_total'],
                         'iva' => $resultado['iva'],
                         'precio_neto' => $resultado['precio_neto'],
-                        'aviso_emision' => $resultado['aviso_emision'],
+                        'iva_incluido' => $resultado['iva_incluido'],
                         'cobro' => $resultado['cobro'],
                         'puede_salir_sin_cobro' => $puedeSalirSinCobro,
                         'minutos_tolerancia' => $minutosTolerancia,
@@ -731,7 +707,7 @@ class CobroController extends Controller
                     'monto_total' => $resultado['monto_total'],
                     'iva' => $resultado['iva'],
                     'precio_neto' => $resultado['precio_neto'],
-                    'aviso_emision' => $resultado['aviso_emision'],
+                    'iva_incluido' => $resultado['iva_incluido'],
                     'cobro' => $resultado['cobro'],
                     'puede_salir_sin_cobro' => $puedeSalirSinCobro,
                     'minutos_tolerancia' => $minutosTolerancia,
@@ -828,6 +804,14 @@ class CobroController extends Controller
         EmisionFacturaService $emisionService
     ): JsonResponse {
 
+        // dd(
+        //     $request,
+        //     $recepcion,
+        //     $facturaService,
+        //     $recepcionService,
+        //     $emisionService
+        // );
+
         $requiereFactura = $request->boolean('requiere_factura');
         if ($requiereFactura) {
             $this->aplicarModalidad($request);
@@ -843,10 +827,9 @@ class CobroController extends Controller
 
         $datos = $request->validate([
             'requiere_factura' => ['required', 'boolean'],
-            'prueba_redondeo' => ['nullable', 'integer', 'in:5,7'],
 
             'ticket_perdido' => ['required', 'boolean'],
-            'descuento' => ['nullable', 'numeric', 'min:0'],
+            'descuento' => ['nullable', 'numeric', 'in:0'],
 
             'metodo_pago' => [
                 'required',
@@ -1043,6 +1026,10 @@ class CobroController extends Controller
                     );
                 }
 
+                if ($calculo['puede_salir_sin_cobro'] ?? false) {
+                    throw new \RuntimeException('Dentro de la tolerancia, selecciona Salir sin cobro.');
+                }
+
                 // Registrar la salida del vehículo.
                 $recepcionService->registrarSalida(
                     $recepcionActual,
@@ -1220,13 +1207,13 @@ class CobroController extends Controller
         $piso = $espacio?->piso;
 
         $fechaIngreso = $recepcion->fecha_hora_ingreso
-            ? \Illuminate\Support\Carbon::parse(
+            ? Carbon::parse(
                 $recepcion->fecha_hora_ingreso
             )
             : null;
 
         $fechaSalida = $recepcion->fecha_hora_salida
-            ? \Illuminate\Support\Carbon::parse(
+            ? Carbon::parse(
                 $recepcion->fecha_hora_salida
             )
             : now();

@@ -41,14 +41,14 @@ class FacturaService
     private function calcularTarifaCompleta(
         string $tipoVehiculo,
         int $minutos,
-        ConfiguracionCobro $configuracion
+        ConfiguracionCobro $configuracion,
+        bool $dentroTolerancia
     ): array {
         if ($minutos < 0) {
             throw new \Exception('Los minutos de estancia no son válidos.');
         }
 
         $minutosPorDia = 1440;
-        $minutosTolerancia = (int) $configuracion->minutos_tolerancia;
 
         $tarifas = $this->tarifarioService
             ->listarActivosPorTipo($tipoVehiculo)
@@ -75,7 +75,7 @@ class FacturaService
         }
 
         // Si sale dentro del tiempo de tolerancia, no se cobra estadía.
-        if ($minutos <= $minutosTolerancia) {
+        if ($dentroTolerancia) {
             return [
                 'minutos_cobrados' => 0,
                 'dias_completos' => 0,
@@ -92,6 +92,7 @@ class FacturaService
             ];
         }
 
+        $minutos = max(1, $minutos);
         $diasCompletos = intdiv($minutos, $minutosPorDia);
         $minutosRestantes = $minutos % $minutosPorDia;
 
@@ -225,17 +226,14 @@ class FacturaService
             );
         }
 
-        // Obtener la duración real de la estancia.
-        if ($recepcion->estado === 'activo') {
-            $minutos = (int) Carbon::parse(
-                $recepcion->fecha_hora_ingreso
-            )->diffInMinutes(now());
-        } else {
-            $minutos = $this->recepcionService
-                ->calcularMinutosEstancia($recepcion);
-        }
-
         $configuracion = $this->obtenerConfiguracionCobro($auto->tipo);
+        $fin = $recepcion->estado === 'activo' ? now() : $recepcion->fecha_hora_salida;
+        if (! $fin) {
+            throw new \RuntimeException('La recepción no tiene fecha de salida.');
+        }
+        $segundos = Carbon::parse($recepcion->fecha_hora_ingreso)->diffInSeconds($fin);
+        $minutos = (int) floor($segundos / 60);
+        $dentroTolerancia = ! $ticketPerdido && $segundos <= (int) $configuracion->minutos_tolerancia * 60;
 
         if ($ticketPerdido) {
             /*
@@ -263,20 +261,19 @@ class FacturaService
             $cobro = $this->calcularTarifaCompleta(
                 $auto->tipo,
                 $minutos,
-                $configuracion
+                $configuracion,
+                $dentroTolerancia
             );
 
             $subtotal = $cobro['subtotal'];
             $multa = 0;
         }
 
-        if ($descuento > $subtotal) {
-            throw new \Exception(
-                'El descuento no puede ser superior al subtotal.'
-            );
+        if ($descuento != 0) {
+            throw new \InvalidArgumentException('No se aplican descuentos en los cobros de parqueo.');
         }
 
-        $importes = new ImportesFactura($subtotal, $multa, $descuento, strtoupper((string) config('control.VERSION')));
+        $importes = new ImportesFactura($ticketPerdido ? $multa : $subtotal, strtoupper((string) config('control.VERSION')));
 
         return [
             'subtotal' => $subtotal,
@@ -284,7 +281,9 @@ class FacturaService
             'multa' => $multa,
             'monto_total' => $importes->total,
             'precio_neto' => $importes->neto,
-            'aviso_emision' => $importes->avisoEmision(),
+            'iva_incluido' => $importes->ivaIncluido,
+            'puede_salir_sin_cobro' => $dentroTolerancia,
+            'minutos_tolerancia' => (int) $configuracion->minutos_tolerancia,
             'iva' => round($importes->iva, 2),
             'ticket_perdido' => $ticketPerdido,
             'minutos_estancia' => $minutos,

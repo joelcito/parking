@@ -45,35 +45,14 @@
                 Ticket extraviado
             </label>
 
-            {{-- <label for="charge-discount">Descuento (Bs)</label>
-            <input
-                type="number"
-                name="descuento"
-                id="charge-discount"
-                class="input"
-                min="0"
-                step="0.01"
-                value="0"
-            > --}}
-
             <div class="receipt-line">
-                <span>{{ config('control.VERSION') === 'V3' ? 'Tarifa con IVA' : 'Subtotal' }}</span>
+                <span id="charge-concept">{{ config('control.VERSION') === 'V3' ? 'Tarifa con IVA' : 'Tarifa' }}</span>
                 <strong id="charge-subtotal">Bs 0,00</strong>
-            </div>
-
-            <div class="receipt-line">
-                <span>Descuento</span>
-                <strong id="charge-discount-display">Bs 0,00</strong>
-            </div>
-
-            <div class="receipt-line">
-                <span>Recargo por ticket extraviado</span>
-                <strong id="charge-surcharge">Bs 0,00</strong>
             </div>
 
             @if (config('control.VERSION') === 'V3')
                 <div class="receipt-line">
-                    <span>Subtotal sin IVA</span>
+                    <span>Subtotal neto</span>
                     <strong id="charge-net">Bs 0,00</strong>
                 </div>
                 <div class="receipt-line" id="charge-iva-line" hidden>
@@ -98,8 +77,6 @@
         </div>
 
         <div id="charge-fiscal-fields">
-            <p id="charge-emission-warning" role="alert" class="alert alert-warning"
-                data-piloto="{{ config('control.VERSION') === 'V3' && (int) config('control.AMBIENTE') === 2 ? '1' : '0' }}" hidden></p>
             <h3>Datos de facturación</h3>
 
             <div class="charge-billing-grid">

@@ -180,6 +180,11 @@ class EmisionFacturaService
     public function preparar(Recepcion $recepcion, array $datos, array $calculo): array
     {
         $version = strtoupper((string) config('control.VERSION'));
+        $ticketPerdido = (bool) ($calculo['ticket_perdido'] ?? ($calculo['multa'] > 0));
+        $montos = new ImportesFactura($ticketPerdido ? $calculo['multa'] : $calculo['subtotal'], $version);
+        if ($montos->total <= 0) {
+            throw new RuntimeException('No se puede emitir una factura por Bs 0. Si está dentro de la tolerancia, selecciona Salir sin cobro.');
+        }
         if (! in_array($version, ['V2', 'V3'], true) || (int) config('control.MODALIDAD') !== 2) {
             throw new RuntimeException('Solo se admite facturación computarizada compra venta V2 o V3.');
         }
@@ -249,16 +254,6 @@ class EmisionFacturaService
                 throw new RuntimeException('No se pudo validar el NIT. Revise el documento o la excepción autorizada.');
             }
         }
-        $montos = new ImportesFactura($calculo['subtotal'], $calculo['multa'], $calculo['descuento'], $version);
-        if ($aviso = $montos->avisoEmision()) {
-            $pruebaConfirmada = $version === 'V3' && ! $offline && (int) config('control.AMBIENTE') === 2
-                && in_array($montos->total, [5.0, 7.0], true)
-                && (float) ($datos['prueba_redondeo'] ?? 0) === $montos->total
-                && parse_url($this->urlFacturacion(), PHP_URL_HOST) === 'pilotosiatservicios.impuestos.gob.bo';
-            if (! $pruebaConfirmada) {
-                throw new RuntimeException($aviso);
-            }
-        }
         $numero = $usaCafc ? (int) $datos['numero_factura_cafc'] : $this->siguienteNumero($sucursal->id, $puntoVenta->id, $version);
         if ($usaCafc && Factura::withTrashed()->where('sucursal_id', $sucursal->id)->where('punto_venta_id', $puntoVenta->id)
             ->where('codigo_ambiente', config('control.AMBIENTE'))->where('version', $version)->where('cafc', $configuracion->codigo_cafc)->where('numero_fiscal', $numero)->exists()) {
@@ -270,10 +265,15 @@ class EmisionFacturaService
             $complemento = '0';
         }
         $cabecera = [
-            'nitEmisor' => $configuracion->nit, 'razonSocialEmisor' => $configuracion->razon_social,
-            'municipio' => $sucursal->municipio, 'telefono' => $sucursal->celular,
-            'numeroFactura' => $numero, 'cuf' => $cuf, 'cufd' => $cufd->codigo,
-            'codigoSucursal' => (int) $sucursal->codigo_sucursal, 'direccion' => $cufd->direccion,
+            'nitEmisor' => $configuracion->nit,
+            'razonSocialEmisor' => $configuracion->razon_social,
+            'municipio' => $sucursal->municipio,
+            'telefono' => $sucursal->celular,
+            'numeroFactura' => $numero,
+            'cuf' => $cuf,
+            'cufd' => $cufd->codigo,
+            'codigoSucursal' => (int) $sucursal->codigo_sucursal,
+            'direccion' => $cufd->direccion,
             'codigoPuntoVenta' => (int) $puntoVenta->codigoPuntoVenta,
             'fechaEmision' => $fecha->format('Y-m-d\TH:i:s.v'),
             'nombreRazonSocial' => $datos['razon_social_cliente'],
@@ -286,11 +286,15 @@ class EmisionFacturaService
         ];
         $total = $montos->total;
         $importes = $version === 'V3'
-            ? ['subTotalNeto' => $this->decimal($montos->subtotalNeto), 'totalPrecioNeto' => $this->decimal($montos->neto), 'iva' => $this->decimal($montos->iva), 'montoaPagar' => $this->decimal($total)]
+            ? ['subTotalNeto' => $this->decimal($montos->neto), 'totalPrecioNeto' => $this->decimal($montos->neto), 'iva' => $this->decimal($montos->iva), 'montoaPagar' => $this->decimal($total)]
             : ['montoTotal' => $this->decimal($total), 'montoTotalSujetoIva' => $this->decimal($total)];
+
         $cabecera = array_merge($cabecera, $importes, [
-            'codigoMoneda' => 1, 'tipoCambio' => 1, 'montoTotalMoneda' => $this->decimal($total),
-            'montoGiftCard' => null, 'descuentoAdicional' => $this->decimal($montos->descuentoNeto),
+            'codigoMoneda' => 1,
+            'tipoCambio' => 1,
+            'montoTotalMoneda' => $this->decimal($total),
+            'montoGiftCard' => null,
+            'descuentoAdicional' => '0.00',
             'codigoExcepcion' => ! empty($datos['excepcion']) ? 1 : 0,
         ]);
         if ($version === 'V2') {
@@ -312,20 +316,17 @@ class EmisionFacturaService
                 ? sprintf('%d-%d HORAS', intdiv($desde, 60), intdiv($hasta, 60))
                 : sprintf('%d:%02d-%d:%02d HORAS', intdiv($desde, 60), $desde % 60, intdiv($hasta, 60), $hasta % 60);
         }
-        foreach ([['PARQUEO', $descripcionParqueo, $montos->subtotalNeto - $montos->multaNeta], ['TICKET', 'Recargo por ticket extraviado', $montos->multaNeta]] as [$codigoProducto, $descripcion, $importe]) {
-            if ($importe <= 0 && ($codigoProducto === 'TICKET' || ($version === 'V3' && $montos->multaNeta > 0))) {
-                continue;
-            }
-            $detalles[] = [
-                'actividadEconomica' => $configuracion->actividad_economica_siat,
-                'codigoProductoSin' => $configuracion->producto_siat,
-                'codigoProducto' => $codigoProducto, 'descripcion' => $descripcion,
-                'cantidad' => 1, 'unidadMedida' => (int) $configuracion->unidad_medida_siat,
-                ($version === 'V3' ? 'precioNetoUnitario' : 'precioUnitario') => $this->decimal($importe),
-                'montoDescuento' => '0.00', 'subTotal' => $this->decimal($importe),
-                'numeroSerie' => null, 'numeroImei' => null,
-            ];
-        }
+        $precio = $this->decimal($montos->neto);
+        $detalles[] = [
+            'actividadEconomica' => $configuracion->actividad_economica_siat,
+            'codigoProductoSin' => $configuracion->producto_siat,
+            'codigoProducto' => $ticketPerdido ? 'TICKET' : 'PARQUEO',
+            'descripcion' => $ticketPerdido ? 'Multa por ticket extraviado' : $descripcionParqueo,
+            'cantidad' => 1, 'unidadMedida' => (int) $configuracion->unidad_medida_siat,
+            ($version === 'V3' ? 'precioNetoUnitario' : 'precioUnitario') => $precio,
+            'montoDescuento' => '0.00', 'subTotal' => $precio,
+            'numeroSerie' => null, 'numeroImei' => null,
+        ];
         $calculo['iva'] = round($montos->iva, 2);
         $calculo['monto_total'] = $total;
 

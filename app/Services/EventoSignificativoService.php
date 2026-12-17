@@ -28,7 +28,8 @@ class EventoSignificativoService
         return $cufd;
     }
 
-    public function procesar(int $id, bool $reenviar = false): string
+    /** @return array{estado: string, message: string} */
+    public function procesar(int $id, bool $reenviar = false): array
     {
         $consulta = DB::table('eventos_significativos')->where('id', $id)->whereNull('deleted_at');
         $evento = $consulta->first();
@@ -47,7 +48,7 @@ class EventoSignificativoService
             default => 'Se procesaron las facturas pendientes del evento.',
         };
 
-        return 'Evento registrado con código '.$evento->codigo_recepcion.'. '.$mensaje;
+        return ['estado' => $estado, 'message' => 'Evento registrado con código '.$evento->codigo_recepcion.'. '.$mensaje];
     }
 
     private function registrar(object $evento, Cufd $cufd): void

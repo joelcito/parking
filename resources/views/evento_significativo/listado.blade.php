@@ -2,6 +2,11 @@
 
 @section('css')
     <style>
+        #mensaje-evento:empty { display: none; }
+        #mensaje-evento { padding: 12px 16px; border-radius: 6px; border-left: 4px solid currentColor; font-weight: 600; line-height: 1.5; background: #f1f5f9; color: #475569; }
+        #mensaje-evento[data-estado="exito"] { background: #e6f6ed; color: #11643f; }
+        #mensaje-evento[data-estado="pendiente_validacion"] { background: #fff7e6; color: #80520a; }
+        #mensaje-evento[data-estado="error"], #mensaje-evento[data-estado="observado"], #form-evento .aviso[role="alert"] { background: #ffeded; color: #a61b1b; }
         .observaciones-siat summary { cursor: pointer; color: #985000; font-weight: bold; white-space: nowrap; }
         .observaciones-siat[open] { width: min(320px, 65vw); white-space: normal; overflow-wrap: anywhere; text-align: left; }
         .observaciones-siat p { margin: 6px 0; padding: 8px; background: #fff7e6; color: #80520a; border-radius: 6px; }
@@ -110,14 +115,20 @@
 
             async function ejecutar(url, method, data, formulario) {
                 modulo.find('button').prop('disabled', true);
-                mensaje.text('Procesando…');
+                mensaje.removeAttr('data-estado').text('Procesando…');
                 let resultado = '';
+                let estado = 'exito';
                 try {
                     if (url) {
-                        resultado = (await $.ajax({url, method, data, headers})).message;
+                        const respuesta = await $.ajax({url, method, data, headers});
+                        resultado = respuesta.message;
+                        if (['observado', 'pendiente_validacion'].includes(respuesta.estado)) {
+                            estado = respuesta.estado;
+                        }
                         if (formulario?.isConnected) Parqueo.closeModal();
                     }
                 } catch (error) {
+                    estado = 'error';
                     resultado = error.responseJSON?.message || 'No se pudo confirmar la operación. Revisa el listado.';
                     if (formulario?.isConnected && error.responseJSON?.evento_id) {
                         Parqueo.closeModal();
@@ -131,9 +142,9 @@
                 }
                 try {
                     await ajaxListado();
-                    mensaje.text(resultado);
+                    mensaje.attr('data-estado', estado).text(resultado);
                 } catch (error) {
-                    mensaje.text(resultado + ' ' + (error.responseJSON?.message || 'No se pudo actualizar el listado.'));
+                    mensaje.attr('data-estado', 'error').text(resultado + ' ' + (error.responseJSON?.message || 'No se pudo actualizar el listado.'));
                 } finally {
                     modulo.find('button').prop('disabled', false);
                     $('#nuevo-evento').prop('disabled', !listado.find('template').length);

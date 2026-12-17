@@ -119,7 +119,7 @@ class EventoSignificativoController extends Controller
     {
         abort_unless($this->eventos($request)->where('e.id', $id)->exists(), 404);
         try {
-            return response()->json(['message' => $servicio->procesar($id, $request->boolean('reenviar'))]);
+            return response()->json($servicio->procesar($id, $request->boolean('reenviar')));
         } catch (\Throwable $error) {
             report($error);
             $mensaje = $error instanceof RuntimeException && ! $error instanceof \PDOException && ! $error instanceof \SoapFault ? $error->getMessage() : 'No se pudo confirmar la operación. Revisa el estado del evento.';

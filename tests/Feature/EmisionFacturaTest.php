@@ -156,8 +156,15 @@ class EmisionFacturaTest extends TestCase
         $this->assertSoftDeleted('eventos_significativos', ['id' => 2]);
     }
 
-    public function test_envio_opcional_y_datos_de_la_visita_anterior(): void
+    #[TestWith(['V2'])]
+    #[TestWith(['V3'])]
+    public function test_envio_opcional_y_datos_de_la_visita_anterior(string $version): void
     {
+        config(['control.VERSION' => $version]);
+        foreach (['cufds', 'cuis', 'url_apis_servicios_siat'] as $tabla) {
+            DB::table($tabla)->update(['version' => $version]);
+        }
+        DB::table('url_apis_servicios_siat')->insert(['nombre' => 'url_verificacion_factura', 'ambiente' => 2, 'url_servicio' => 'https://example.test/verificar']);
         Mail::fake();
         config(['mail.default' => 'smtp']);
         $this->postJson('/parqueo/cobros/1/confirmar', $this->datos() + ['correo_cliente' => 'invalido'])
@@ -178,7 +185,9 @@ class EmisionFacturaTest extends TestCase
             $this->assertSame('application/pdf', $pdf['options']['mime']);
             $this->assertStringStartsWith('%PDF-', $pdf['data']);
             $this->assertStringContainsString('/Type /Page', $pdf['data']);
-            $this->assertStringContainsString('/URI (http://infinitassoluciones.net', $pdf['data']);
+            $this->assertStringContainsString('http://infinitassoluciones.net', $pdf['data']);
+            $this->assertStringContainsString('https://example.test/verificar', $pdf['data']);
+            $this->assertSame(1, preg_match_all('~/Type\s*/Page\b~', $pdf['data']));
             $correo->assertHasAttachedData($factura->xml_fiscal, 'factura-1.xml', ['mime' => 'application/xml']);
 
             return $correo->hasTo('cliente@example.test');

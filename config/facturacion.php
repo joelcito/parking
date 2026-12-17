@@ -1,7 +1,6 @@
 <?php
 
 return [
-    'navegador_pdf' => env('FACTURA_PDF_BROWSER'),
     'leyendas' => [
         'Ley N° 453: Tienes derecho a un trato equitativo sin discriminación en la oferta de servicios.',
         'Ley N° 453: En caso de incumplimiento a lo ofertado o convenido, el proveedor debe reparar o sustituir el servicio.',

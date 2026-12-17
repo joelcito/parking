@@ -83,6 +83,20 @@
             thead { display: table-header-group; }
             tr { break-inside: avoid; }
         }
+        @if ($pdfCorreo ?? false)
+            @page { margin: 12mm; }
+            body { font-family: Helvetica, sans-serif; }
+            .documento { width: auto; }
+            .cabecera-emisor, .resumen { display: table; width: 100%; table-layout: fixed; }
+            .cabecera-emisor > div, .resumen > div { display: table-cell; vertical-align: top; }
+            .identificacion { width: 29%; }
+            .cliente { display: block; }
+            .cliente p { margin: 3px 0; overflow-wrap: break-word; }
+            .verificacion { width: 33%; }
+            .detalles { font-size: 11px; }
+            .detalles th { font-size: 9px; }
+            .legal, .resumen { page-break-inside: avoid; }
+        @endif
     </style>
 </head>
 <body class="formato-{{ $formato }}">

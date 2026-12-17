@@ -19,13 +19,11 @@
         'description' => 'Control de ingresos y efectivo de tu caja.'
     ])
 
-    {{-- Estado sin caja abierta --}}
     <section class="card" id="panel-sin-caja" style="display: none;">
         <div class="card-header">
             <div class="card-title">Apertura de caja</div>
             <span class="badge">Sin caja abierta</span>
         </div>
-
         <div class="card-body">
             <p>No existe una caja abierta actualmente. Registra el fondo inicial para comenzar un nuevo turno.</p>
 
@@ -64,10 +62,7 @@
             </form>
         </div>
     </section>
-
-    {{-- Información de caja abierta --}}
     <div id="panel-caja-abierta" style="display: none;">
-
         <div class="stats">
             <div class="stat">
                 <span class="stat-label">Estado de caja</span>
@@ -105,8 +100,6 @@
                 <div class="stat-note">Fondo inicial + efectivo</div>
             </div>
         </div>
-
-        {{-- Resumen de ingresos --}}
         <section class="card">
             <div class="card-header">
                 <div class="card-title">Resumen de ingresos</div>
@@ -146,14 +139,14 @@
                 </table>
             </div>
         </section>
-
     </div>
 
-    {{-- Historial de cajas --}}
 <section class="card" id="panel-historial-cajas">
     <div class="card-header">
         <div class="card-title">Historial de cajas</div>
-        <span class="card-meta">Últimas 50 jornadas</span>
+        <span class="card-meta" id="caja-historial-estado">
+            Últimas 50 jornadas
+        </span>
     </div>
 
     <div class="table-wrap">
@@ -184,11 +177,9 @@
 
    <div class="notice" id="caja-notice" style="display: none;"></div>
 @endsection
-
 @section('modals')
     @include('cajas.components.modal-cash-close')
 @endsection
-
 @push('scripts')
 <script>
     window.CajaConfig = {

@@ -14,10 +14,7 @@
     </div>
 
     <div class="modal-body cash-close-body">
-
-        <!-- Resumen financiero -->
         <section class="cash-close-summary">
-
             <div class="cash-summary-main">
                 <div>
                     <span class="cash-summary-label">TOTAL RECAUDADO</span>
@@ -38,10 +35,8 @@
                     <strong id="cierre-saldo-esperado">Bs 0,00</strong>
                 </div>
             </div>
-
         </section>
 
-        <!-- Arqueo -->
         <form id="cash-form">
 
             <div class="cash-close-section-heading">
@@ -70,7 +65,6 @@
                 </div>
             </div>
 
-            <!-- Diferencia -->
             <div class="cash-difference-card">
                 <div class="cash-difference-info">
                     <span>Diferencia de caja</span>
@@ -80,7 +74,6 @@
                 <strong id="cierre-diferencia">Bs 0,00</strong>
             </div>
 
-            <!-- Observaciones -->
             <div class="cash-close-field">
                 <label for="cash-note">
                     Observaciones
@@ -95,7 +88,6 @@
                 ></textarea>
             </div>
 
-            <!-- Acciones -->
             <div class="cash-close-actions">
                 <button
                     type="button"

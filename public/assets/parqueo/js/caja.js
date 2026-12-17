@@ -33,38 +33,39 @@ $(document).ready(function () {
             success: function (respuesta) {
 
                 $('#caja-notice').hide();
-
-                // No existe una caja abierta.
                 if (!respuesta.caja) {
                     $('#panel-sin-caja').show();
                     return;
                 }
-
-                // Existe una caja abierta.
                 const caja = respuesta.caja;
                 const totales = respuesta.totales;
                 saldoEsperadoCierre = Number(totales.saldo_esperado || 0);
                 $('#panel-sin-caja').hide();
                 $('#panel-caja-abierta').show();
                 $('#btn-cerrar-caja').show();
-
                 $('#caja-estado').text('Abierta');
+                const usuario = caja.usuario_apertura;
+
+                const responsable = usuario
+                    ? [
+                        usuario.nombres,
+                        usuario.ap_paterno,
+                        usuario.ap_materno
+                    ].filter(Boolean).join(' ')
+                    : '--';
 
                 $('#caja-responsable').text(
-                    'Responsable: ' +
-                    (
-                        caja.usuario_apertura?.nombre ||
-                        caja.usuario_apertura?.name ||
-                        '--'
-                    )
+                    'Responsable: ' + (responsable || '--')
                 );
 
                 $('#caja-fondo').text(
                     formatoMoneda(totales.fondo_inicial)
                 );
 
-                $('#caja-fecha-apertura').text(
-                    caja.fecha_apertura || '--'
+               $('#caja-fecha-apertura').text(
+                    caja.fecha_apertura
+                        ? new Date(caja.fecha_apertura).toLocaleString('es-BO')
+                        : '--'
                 );
 
                 $('#caja-efectivo').text(
@@ -204,6 +205,13 @@ $(document).ready(function () {
 }
 
 
+function actualizarVistaCaja() {
+    consultarCaja();
+    cargarHistorialCajas();
+}
+
+
+
 // Abrir modal de cierre.
 $(document).on('click.caja', '#btn-cerrar-caja', function (e) {
     e.preventDefault();
@@ -225,7 +233,7 @@ $(document).on('click.caja', '#btn-cerrar-caja', function (e) {
                 );
 
                 window.Parqueo.closeModal();
-                consultarCaja();
+                actualizarVistaCaja();
                 return;
             }
 
@@ -306,13 +314,13 @@ $(document).on('submit.caja', '#cash-form', function (e) {
             success: function (respuesta) {
                 window.Parqueo.closeModal();
 
+                actualizarVistaCaja();
+
                 Swal.fire({
                     icon: 'success',
                     title: 'Caja cerrada',
                     text: respuesta.message
                 });
-
-                consultarCaja();
             },
 
             error: function (xhr) {
@@ -372,13 +380,15 @@ $(document).on('submit.caja', '#cash-form', function (e) {
                 },
 
                 success: function (respuesta) {
+                    $('#form-abrir-caja')[0].reset();
+
+                    actualizarVistaCaja();
+
                     Swal.fire({
                         icon: 'success',
                         title: 'Caja abierta',
                         text: respuesta.message
                     });
-                    $('#form-abrir-caja')[0].reset();
-                    consultarCaja();
                 },
 
                 error: function (xhr) {
@@ -405,7 +415,6 @@ $(document).on('submit.caja', '#cash-form', function (e) {
         });
     });
 
-consultarCaja();
-cargarHistorialCajas();
+actualizarVistaCaja();
 
 });

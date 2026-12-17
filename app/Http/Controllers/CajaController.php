@@ -27,7 +27,6 @@ public function abrir(Request $request): JsonResponse
         'observaciones_apertura' => ['nullable', 'string', 'max:1000'],
     ]);
 
-    // Bloqueo exclusivo para la apertura de caja.
     $bloqueo = DB::selectOne(
         'SELECT GET_LOCK(?, 10) AS adquirido',
         ['parqueo_caja_unica']
@@ -42,10 +41,7 @@ public function abrir(Request $request): JsonResponse
 
     try {
         $caja = DB::transaction(function () use ($datos) {
-
-            // Verificar que no exista otra caja abierta.
             $cajaAbierta = Caja::abierta()->first();
-
             if ($cajaAbierta) {
                 throw ValidationException::withMessages([
                     'caja' => 'Ya existe una caja abierta. Debes cerrarla antes de abrir otra.',
@@ -56,35 +52,20 @@ public function abrir(Request $request): JsonResponse
             $fondoInicial = (float) $datos['fondo_inicial'];
 
             return Caja::create([
-                // Responsables
                 'usuario_apertura_id' => $usuarioId,
                 'usuario_cierre_id' => null,
-
-                // Fechas
                 'fecha_apertura' => now(),
                 'fecha_cierre' => null,
-
-                // Fondo inicial
                 'fondo_inicial' => $fondoInicial,
-
-                // Ingresos iniciales
                 'total_efectivo' => 0,
                 'total_tarjeta' => 0,
                 'total_transferencia' => 0,
                 'total_recaudado' => 0,
-
-                // Cierre
                 'saldo_esperado' => $fondoInicial,
                 'efectivo_contado' => null,
                 'diferencia' => null,
-
-                // Observaciones
                 'observaciones_apertura' => $datos['observaciones_apertura'] ?? null,
-
-                // Estado
                 'estado' => 'abierta',
-
-                // Auditoría
                 'usuario_creador_id' => $usuarioId,
                 'usuario_modificador_id' => null,
                 'usuario_eliminador_id' => null,
@@ -96,9 +77,7 @@ public function abrir(Request $request): JsonResponse
             'message' => 'La caja se abrió correctamente.',
             'caja' => $caja->load('usuarioApertura'),
         ], 201);
-
     } finally {
-        // Liberar el bloqueo incluso si ocurre un error.
         DB::selectOne(
             'SELECT RELEASE_LOCK(?)',
             ['parqueo_caja_unica']
@@ -120,9 +99,7 @@ public function actual(): JsonResponse
             'message' => 'No existe una caja abierta.',
         ]);
     }
-
     $totales = $this->calcularTotales($caja);
-
     return response()->json([
         'success' => true,
         'caja' => $caja,
@@ -133,7 +110,6 @@ public function actual(): JsonResponse
 private function calcularTotales(Caja $caja): array
 {
     $fechaCorte = $caja->fecha_cierre ?? now();
-
     $facturas = Factura::query()
         ->leftJoin('siat_tipo_metodo_pagos', function ($join) {
             $join->on(
@@ -212,8 +188,6 @@ public function cerrar(Request $request): JsonResponse
         'efectivo_contado' => ['required', 'numeric', 'min:0'],
         'observaciones_cierre' => ['nullable', 'string', 'max:1000'],
     ]);
-
-    // Evitar dos cierres simultáneos.
     $bloqueo = DB::selectOne(
         'SELECT GET_LOCK(?, 10) AS adquirido',
         ['parqueo_caja_unica']
@@ -240,21 +214,14 @@ public function cerrar(Request $request): JsonResponse
             }
 
             $fechaCierre = now();
-
-            // Usar la fecha de cierre como corte de los ingresos.
             $caja->fecha_cierre = $fechaCierre;
-
-            // Calcular los ingresos definitivos del turno.
             $totales = $this->calcularTotales($caja);
-
             $efectivoContado = round(
                 (float) $datos['efectivo_contado'],
                 2
             );
 
             $saldoEsperado = $totales['saldo_esperado'];
-
-            // Diferencia: efectivo contado menos efectivo esperado.
             $diferencia = round(
                 $efectivoContado - $saldoEsperado,
                 2
@@ -302,6 +269,7 @@ public function cerrar(Request $request): JsonResponse
 }
 
 
+
 public function historial(): JsonResponse
 {
     $cajas = Caja::with([
@@ -310,11 +278,28 @@ public function historial(): JsonResponse
         ])
         ->orderByDesc('fecha_apertura')
         ->limit(50)
-        ->get();
+        ->get()
+        ->map(function ($caja) {
+
+            // Para cajas cerradas se conservan los importes registrados.
+            // Para la caja abierta se calculan los importes actuales.
+            if ($caja->estado === 'abierta') {
+                $totales = $this->calcularTotales($caja);
+
+                $caja->total_efectivo = $totales['efectivo'];
+                $caja->total_tarjeta = $totales['tarjeta'];
+                $caja->total_transferencia = $totales['transferencia'];
+                $caja->total_recaudado = $totales['total_recaudado'];
+                $caja->saldo_esperado = $totales['saldo_esperado'];
+            }
+
+            return $caja;
+        });
 
     return response()->json([
         'success' => true,
         'cajas' => $cajas,
     ]);
 }
+
 }

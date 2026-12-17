@@ -81,7 +81,7 @@
                 <p class="text-muted">Cargando disponibilidad de espacios...</p>
             </div>
 
-            <div class="barrier-card">
+            {{-- <div class="barrier-card">
                 <div class="barrier-icon">
                     @include('partials.icon', ['name' => 'barrier'])
                 </div>
@@ -92,11 +92,11 @@
                         Control de acceso
                     </small>
                 </div>
-                {{-- <button class="button" data-action="barrier">
+                <button class="button" data-action="barrier">
                     @include('partials.icon', ['name' => 'barrier'])
                     Abrir brazo
-                </button> --}}
-            </div>
+                </button>
+            </div> --}}
         </section>
     </div>
 

@@ -1,10 +1,10 @@
 @extends('layouts.app')
 
 @section('page-actions')
-    <button class="button" data-action="fiscal">
+    {{-- <button class="button" data-action="fiscal">
         @include('partials.icon', ['name' => 'settings'])
         Datos fiscales
-    </button>
+    </button> --}}
 @endsection
 
 @section('content')

@@ -1,13 +1,21 @@
 (function (window) {
     'use strict';
 
+//     let CONFIG = {
+//     host: 'localhost',
+//     port: 8181,
+//     ssl: false,
+//     impresora: 'KP-IMBO',
+//     ancho: '58mm'
+    // };
+
     let CONFIG = {
-    host: 'localhost',
-    port: 8181,
-    ssl: false,
-    impresora: 'KP-IMBO',
-    ancho: '58mm'
-};
+        host: 'localhost',
+        port: 8181,
+        ssl: true,
+        impresora: 'KP-IMBO',
+        ancho: '58mm'
+    };
 
 let configuracionCargada = null;
 
@@ -48,40 +56,89 @@ async function cargarConfiguracion() {
         });
     }
 
-  async function conectar() {
-    if (!window.qz) {
-        throw new Error('No se cargó qz-tray.js.');
-    }
+//   async function conectar() {
+//     if (!window.qz) {
+//         throw new Error('No se cargó qz-tray.js.');
+//     }
 
-    if (window.qz.websocket.isActive()) {
-        return true;
-    }
+//     if (window.qz.websocket.isActive()) {
+//         return true;
+//     }
 
-    // Primero obtenemos la configuración desde Laravel.
-    await cargarConfiguracion();
+//     // Primero obtenemos la configuración desde Laravel.
+//     await cargarConfiguracion();
 
-    if (!conexion) {
-        conexion = window.qz.websocket.connect({
-            host: CONFIG.host,
-            port: CONFIG.port,
-            usingSecure: CONFIG.ssl,
-            retries: 3,
-            delay: 1
-        })
-        .then(function () {
+//     if (!conexion) {
+//         conexion = window.qz.websocket.connect({
+//             host: CONFIG.host,
+//             port: CONFIG.port,
+//             usingSecure: CONFIG.ssl,
+//             retries: 3,
+//             delay: 1
+//         })
+//         .then(function () {
+//             return true;
+//         })
+//         .catch(function (error) {
+//             console.error('Error de conexión con QZ Tray:', error);
+//             throw error;
+//         })
+//         .finally(function () {
+//             conexion = null;
+//         });
+//     }
+
+//     return conexion;
+    // }
+
+    async function conectar() {
+        if (!window.qz) {
+            throw new Error('No se cargó qz-tray.js.');
+        }
+
+        if (window.qz.websocket.isActive()) {
             return true;
-        })
-        .catch(function (error) {
-            console.error('Error de conexión con QZ Tray:', error);
-            throw error;
-        })
-        .finally(function () {
-            conexion = null;
-        });
-    }
+        }
 
-    return conexion;
-}
+        // Obtenemos la configuración desde Laravel.
+        await cargarConfiguracion();
+
+        const ssl = CONFIG.ssl === true ||
+            CONFIG.ssl === 'true' ||
+            CONFIG.ssl === 1 ||
+            CONFIG.ssl === '1';
+
+        const puerto = Number(CONFIG.port) || (ssl ? 8181 : 8182);
+
+        if (!conexion) {
+            conexion = window.qz.websocket.connect({
+                host: CONFIG.host || 'localhost',
+
+                port: {
+                    secure: [ssl ? puerto : 8181],
+                    insecure: [ssl ? 8182 : puerto]
+                },
+
+                usingSecure: ssl,
+                retries: 3,
+                delay: 1
+            })
+                .then(function () {
+                    console.log('QZ Tray conectado correctamente');
+                    return true;
+                })
+                .catch(function (error) {
+                    console.error('Error de conexión con QZ Tray:', error);
+                    console.error('Detalle:', error.stack);
+                    throw error;
+                })
+                .finally(function () {
+                    conexion = null;
+                });
+        }
+
+        return conexion;
+    }
 
     async function listarImpresoras() {
         await conectar();

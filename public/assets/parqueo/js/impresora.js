@@ -162,9 +162,23 @@ async function cargarConfiguracion() {
             );
         }
 
+        // const configuracion = qz.configs.create(encontrada, {
+        //     copies: 1,
+        //     scaleContent: true
+        // });
+
         const configuracion = qz.configs.create(encontrada, {
             copies: 1,
-            scaleContent: true
+            units: 'mm',
+
+            size: {
+                width: parseFloat(CONFIG.ancho),
+                height: 150
+            },
+
+            margins: 0,
+            orientation: 'portrait',
+            scaleContent: false
         });
 
         const documento = `
@@ -174,7 +188,6 @@ async function cargarConfiguracion() {
                 <meta charset="UTF-8">
                 <style>
                     @page {
-                        size: ${CONFIG.ancho} auto;
                         margin: 0;
                     }
 
@@ -356,17 +369,15 @@ async function cargarConfiguracion() {
                     <strong>${escapar(datos.tiempo)}</strong>
                 </div>
 
-                <div class="separador"></div>
+               // <div class="separador"></div>
 
-                <div class="linea total">
-                    <span>TOTAL BS</span>
-                    <strong>${sinCobro ? 'Bs 0.00' : 'Bs ' + total}</strong>
-                </div>
+                // <div class="linea total">
+                //     <span>TOTAL BS</span>
+                //     <strong>${sinCobro ? 'Bs 0.00' : 'Bs ' + total}</strong>
+                // </div>
 
                 <div class="pie">
-                    <strong>¡GRACIAS POR SU VISITA!</strong>
-                    <p>makroabastogranvia.com.bo</p>
-                    <p class="pequeno">COMPROBANTE SIN VALOR FISCAL</p>
+                    <p class="pequeno">EN CASO DE EXTRAVIO DEL TIQUET DEBE PAGAR 50</p>
                 </div>
             </div>
         `;

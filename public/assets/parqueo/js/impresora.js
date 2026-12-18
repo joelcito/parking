@@ -179,7 +179,7 @@ async function cargarConfiguracion() {
                 height: altoPapel
             },
 
-            margins: 0,
+            margins: 2,
             orientation: 'portrait',
             scaleContent: false
         });
@@ -200,9 +200,9 @@ async function cargarConfiguracion() {
                     }
 
                     body {
-                        width: ${anchoPapel}mm;
+                        width: 100%;
                         margin: 0;
-                        padding: 2mm;
+                        padding: 0;
                         background: white;
                         color: black;
                         font-family: Arial, sans-serif;
@@ -212,7 +212,31 @@ async function cargarConfiguracion() {
 
                     .ticket {
                         width: 100%;
+                        padding: 1mm;
                         color: black;
+                    }
+
+                    .ticket-ingreso {
+                        text-align: center;
+                    }
+
+                    .ticket-ingreso .linea {
+                        display: block;
+                        margin: 6px 0;
+                    }
+
+                    .ticket-ingreso .linea span,
+                    .ticket-ingreso .linea strong {
+                        display: block;
+                        width: 100%;
+                        padding: 0;
+                        text-align: center;
+                    }
+
+                    .aviso-extravio {
+                        margin: 10px 0;
+                        font-size: 12px;
+                        font-weight: bold;
                     }
 
                     .centrado {
@@ -283,15 +307,14 @@ async function cargarConfiguracion() {
             flavor: 'plain',
             data: documento,
             options: {
-                pageWidth: anchoPapel,
-                pageHeight: altoPapel
+                pageWidth: anchoPapel - 4
             }
         }]);
     }
 
     function construirIngreso(datos) {
         return `
-            <div class="ticket">
+            <div class="ticket ticket-ingreso">
                 <div class="centrado">
                     <div class="empresa">PAR-KING SRL</div>
                     <div>COMPROBANTE DE INGRESO</div>
@@ -329,6 +352,7 @@ async function cargarConfiguracion() {
 
                 <div class="pie">
                     <strong>Conserve este ticket para su salida.</strong>
+                    <p class="aviso-extravio">EN CASO DE PÉRDIDA DEL TICKET,<br>DEBE PAGAR Bs 50.</p>
                     <p class="pequeno">COMPROBANTE SIN VALOR FISCAL</p>
                     <p>makroabastogranvia.com.bo</p>
                 </div>

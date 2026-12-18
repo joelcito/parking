@@ -146,6 +146,7 @@ async function cargarConfiguracion() {
     }
 
     async function imprimirHTML(html, nombreImpresora) {
+        await cargarConfiguracion();
         await conectar();
 
         const nombre = nombreImpresora || CONFIG.impresora;
@@ -162,18 +163,20 @@ async function cargarConfiguracion() {
             );
         }
 
-        // const configuracion = qz.configs.create(encontrada, {
-        //     copies: 1,
-        //     scaleContent: true
-        // });
+        const anchoPapel = parseFloat(CONFIG.ancho);
+        const altoPapel = 150;
+
+        if (!Number.isFinite(anchoPapel) || anchoPapel <= 4) {
+            throw new Error('El ancho de papel configurado no es válido.');
+        }
 
         const configuracion = qz.configs.create(encontrada, {
             copies: 1,
             units: 'mm',
 
             size: {
-                width: parseFloat(CONFIG.ancho),
-                height: 150
+                width: anchoPapel,
+                height: altoPapel
             },
 
             margins: 0,
@@ -188,6 +191,7 @@ async function cargarConfiguracion() {
                 <meta charset="UTF-8">
                 <style>
                     @page {
+                        size: ${anchoPapel}mm ${altoPapel}mm;
                         margin: 0;
                     }
 
@@ -196,13 +200,14 @@ async function cargarConfiguracion() {
                     }
 
                     body {
-                        width: ${CONFIG.ancho};
+                        width: ${anchoPapel}mm;
                         margin: 0;
                         padding: 2mm;
                         background: white;
                         color: black;
                         font-family: Arial, sans-serif;
-                        font-size: 10px;
+                        font-size: 12px;
+                        line-height: 1.35;
                     }
 
                     .ticket {
@@ -226,10 +231,22 @@ async function cargarConfiguracion() {
                     }
 
                     .linea {
-                        display: flex;
-                        justify-content: space-between;
-                        gap: 5px;
+                        display: table;
+                        table-layout: fixed;
+                        width: 100%;
                         margin: 5px 0;
+                    }
+
+                    .linea span,
+                    .linea strong {
+                        display: table-cell;
+                        vertical-align: top;
+                        word-wrap: break-word;
+                    }
+
+                    .linea span {
+                        width: 35%;
+                        padding-right: 5px;
                     }
 
                     .linea strong {
@@ -252,7 +269,7 @@ async function cargarConfiguracion() {
                     }
 
                     .pequeno {
-                        font-size: 8px;
+                        font-size: 10px;
                     }
                 </style>
             </head>
@@ -264,7 +281,11 @@ async function cargarConfiguracion() {
             type: 'pixel',
             format: 'html',
             flavor: 'plain',
-            data: documento
+            data: documento,
+            options: {
+                pageWidth: anchoPapel,
+                pageHeight: altoPapel
+            }
         }]);
     }
 

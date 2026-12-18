@@ -7,4 +7,6 @@ return [
 
     'printer' => env('QZ_PRINTER_NAME', 'KP-IMBO'),
     'width' => env('QZ_PRINTER_WIDTH', '58mm'),
+    'certificate' => env('QZ_CERTIFICATE_PATH', storage_path('app/private/qz/digital-certificate.txt')),
+    'private_key' => env('QZ_PRIVATE_KEY_PATH', storage_path('app/private/qz/private-key.pem')),
 ];

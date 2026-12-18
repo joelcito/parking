@@ -43,6 +43,52 @@ async function cargarConfiguracion() {
 }
 
     let conexion = null;
+    let firmaConfigurada = false;
+
+    function configurarFirma() {
+        if (firmaConfigurada) {
+            return;
+        }
+
+        window.qz.security.setCertificatePromise(function (resolve, reject) {
+            fetch(CONFIG.certificado_url, { credentials: 'same-origin', cache: 'no-store' })
+                .then(function (response) {
+                    if (!response.ok || response.redirected) {
+                        throw new Error('No se pudo cargar el certificado de QZ Tray. Verifique su sesión.');
+                    }
+
+                    return response.text();
+                })
+                .then(resolve, reject);
+        });
+
+        window.qz.security.setSignatureAlgorithm('SHA512');
+        window.qz.security.setSignaturePromise(function (solicitud) {
+            return function (resolve, reject) {
+                fetch(CONFIG.firma_url, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    cache: 'no-store',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || ''
+                    },
+                    body: JSON.stringify({ request: solicitud })
+                })
+                    .then(function (response) {
+                        if (!response.ok || response.redirected) {
+                            throw new Error('No se pudo firmar la impresión con QZ Tray. Verifique su sesión y los certificados.');
+                        }
+
+                        return response.text();
+                    })
+                    .then(resolve, reject);
+            };
+        });
+
+        firmaConfigurada = true;
+    }
 
     function escapar(valor) {
         return String(valor ?? '—').replace(/[&<>"']/g, function (caracter) {
@@ -95,6 +141,9 @@ async function cargarConfiguracion() {
         if (!window.qz) {
             throw new Error('No se cargó qz-tray.js.');
         }
+
+        await cargarConfiguracion();
+        configurarFirma();
 
         if (window.qz.websocket.isActive()) {
             return true;
@@ -239,6 +288,35 @@ async function cargarConfiguracion() {
                         font-weight: bold;
                     }
 
+                    .ticket-salida {
+                        text-align: left;
+                        line-height: 1.4;
+                        word-wrap: break-word;
+                    }
+
+                    .salida-numero { font-size: 11px; }
+                    .salida-empresa {
+                        font-size: 24px;
+                        font-weight: bold;
+                        line-height: 1.2;
+                        margin: 2px 0;
+                    }
+                    .salida-espacio { font-size: 15px; }
+                    .salida-vehiculo {
+                        margin-top: 3px;
+                        font-size: 12px;
+                    }
+                    .salida-ingreso {
+                        margin-top: 8px;
+                        font-size: 12px;
+                    }
+                    .salida-aviso {
+                        margin-top: 14px;
+                        text-align: center;
+                        font-size: 10px;
+                        font-weight: bold;
+                    }
+
                     .centrado {
                         text-align: center;
                     }
@@ -361,69 +439,22 @@ async function cargarConfiguracion() {
     }
 
     function construirSalida(datos) {
-        const sinCobro = Boolean(datos.sin_cobro);
-
-        const importe = Number(datos.total ?? 0);
-        const total = Number.isFinite(importe)
-            ? importe.toFixed(2)
-            : '0.00';
+        const tipoVehiculo = datos.tipo_vehiculo || datos.tipo || 'Vehículo';
+        const sector = /moto/i.test(tipoVehiculo) ? 'MOTOS' : 'AUTOS';
+        const espacio = datos.espacio || datos.ubicacion;
+        const numeroTicket = datos.numero_ticket ?? datos.numero;
 
         return `
-            <div class="ticket">
-                <div class="centrado">
-                    <div class="empresa">PAR-KING SRL</div>
-                    <div>COMPROBANTE DE PARQUEO</div>
+            <div class="ticket ticket-salida">
+                <div class="salida-numero">Nro de ticket: ${escapar(numeroTicket)}</div>
+                <div class="salida-empresa">Par-King SRL</div>
+                <div class="salida-espacio">${sector}: Nro ${escapar(espacio)}</div>
+                <div class="salida-vehiculo">${escapar(tipoVehiculo.toUpperCase())}: ${escapar(datos.placa)}</div>
+                <div class="salida-ingreso">
+                    <div>Ingreso:</div>
+                    <div>${escapar(datos.fecha_ingreso)}</div>
                 </div>
-
-                <div class="separador"></div>
-
-                <div class="linea">
-                    <span>ESPACIO</span>
-                    <strong>${escapar(datos.ubicacion || (datos.piso + ' / ' + datos.espacio))}</strong>
-                </div>
-
-                <div class="linea">
-                    <span>PLACA</span>
-                    <strong>${escapar(datos.placa)}</strong>
-                </div>
-
-                <div class="linea">
-                    <span>VEHÍCULO</span>
-                    <strong>${escapar(datos.tipo_vehiculo || datos.tipo)}</strong>
-                </div>
-
-                <div class="separador"></div>
-
-                <div class="linea">
-                    <span>INGRESO</span>
-                    <strong>${escapar(datos.fecha_ingreso)}</strong>
-                </div>
-
-                <div class="linea">
-                    <span>SALIDA</span>
-                    <strong>${escapar(datos.fecha_salida)}</strong>
-                </div>
-
-                <div class="linea">
-                    <span>TARIFA</span>
-                    <strong>${escapar(sinCobro ? 'SIN COBRO' : datos.tarifa)}</strong>
-                </div>
-
-                <div class="linea">
-                    <span>TIEMPO</span>
-                    <strong>${escapar(datos.tiempo)}</strong>
-                </div>
-
-               // <div class="separador"></div>
-
-                // <div class="linea total">
-                //     <span>TOTAL BS</span>
-                //     <strong>${sinCobro ? 'Bs 0.00' : 'Bs ' + total}</strong>
-                // </div>
-
-                <div class="pie">
-                    <p class="pequeno">EN CASO DE EXTRAVIO DEL TIQUET DEBE PAGAR 50</p>
-                </div>
+                <div class="salida-aviso">EN CASO DE EXTRAVÍO DEL TICKET DEBE PAGAR Bs 50.</div>
             </div>
         `;
     }

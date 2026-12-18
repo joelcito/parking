@@ -15,6 +15,7 @@ use App\Http\Controllers\ImpresionFacturaController;
 use App\Http\Controllers\ParkingController;
 use App\Http\Controllers\PersonaController;
 use App\Http\Controllers\PisoController;
+use App\Http\Controllers\QzImpresoraController;
 use App\Http\Controllers\RecepcionController;
 use App\Http\Controllers\RolController;
 use App\Http\Controllers\SincronizacionSiatController;
@@ -43,38 +44,38 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/parqueo/facturas/pendientes', [CobroController::class, 'facturasPendientes'])->name('facturas.pendientes');
     Route::post('/parqueo/facturas/{factura}/emitir', [CobroController::class, 'emitirFacturaPendiente'])->name('facturas.emitir-pendiente');
 
-      $redireccionInicio = function () {
-            $usuario = auth()->user();
+    $redireccionInicio = function () {
+        $usuario = auth()->user();
 
-            foreach (config('parqueo.navigation') as $items) {
-                foreach ($items as $modulo => $nombre) {
-                    $permiso = config('parqueo.permissions.'.$modulo);
+        foreach (config('parqueo.navigation') as $items) {
+            foreach ($items as $modulo => $nombre) {
+                $permiso = config('parqueo.permissions.'.$modulo);
 
-                    if (!$permiso || !$usuario->tienePermiso($permiso)) {
-                        continue;
-                    }
-
-                    $rutasEspeciales = [
-                        'sucursal' => 'sucursal.listado',
-                        'sincronizacion' => 'sincronizacion.listado',
-                        'evento_significativo' => 'evento_significativo.listado',
-                        'roles' => 'roles.index',
-                        'usuarios' => 'usuarios.index',
-                    ];
-
-                    if (isset($rutasEspeciales[$modulo])) {
-                        return redirect()->route($rutasEspeciales[$modulo]);
-                    }
-
-                    return redirect()->route('parking.index', $modulo);
+                if (! $permiso || ! $usuario->tienePermiso($permiso)) {
+                    continue;
                 }
+
+                $rutasEspeciales = [
+                    'sucursal' => 'sucursal.listado',
+                    'sincronizacion' => 'sincronizacion.listado',
+                    'evento_significativo' => 'evento_significativo.listado',
+                    'roles' => 'roles.index',
+                    'usuarios' => 'usuarios.index',
+                ];
+
+                if (isset($rutasEspeciales[$modulo])) {
+                    return redirect()->route($rutasEspeciales[$modulo]);
+                }
+
+                return redirect()->route('parking.index', $modulo);
             }
+        }
 
-            abort(403, 'No tienes permisos para acceder al sistema.');
-        };
+        abort(403, 'No tienes permisos para acceder al sistema.');
+    };
 
-        Route::get('/', $redireccionInicio);
-        Route::get('/home', $redireccionInicio)->name('home');
+    Route::get('/', $redireccionInicio);
+    Route::get('/home', $redireccionInicio)->name('home');
 
     // Configuración de impresora QZ Tray
     Route::get('/parqueo/configuracion-impresora', function () {
@@ -84,8 +85,15 @@ Route::middleware('auth')->group(function (): void {
             'ssl' => config('qz.ssl'),
             'impresora' => config('qz.printer'),
             'ancho' => config('qz.width'),
+            'certificado_url' => route('parqueo.impresora.certificado'),
+            'firma_url' => route('parqueo.impresora.firma'),
         ]);
     })->name('parqueo.impresora.configuracion');
+
+    Route::get('/parqueo/impresora/certificado', [QzImpresoraController::class, 'certificado'])
+        ->name('parqueo.impresora.certificado');
+    Route::post('/parqueo/impresora/firma', [QzImpresoraController::class, 'firmar'])
+        ->middleware('throttle:120,1')->name('parqueo.impresora.firma');
 
     // Usuarios
     Route::middleware('permiso:gestionar_usuarios')->group(function () {
@@ -184,7 +192,7 @@ Route::middleware('auth')->group(function (): void {
             Route::put('/', 'update')->name('update');
         });
 
-        // Recepción de vehículos
+    // Recepción de vehículos
     Route::prefix('parqueo/recepcion')
         ->name('recepcion.')
         ->middleware('permiso:ver_panel')
@@ -192,9 +200,9 @@ Route::middleware('auth')->group(function (): void {
         ->group(function () {
             Route::get('/datos', 'index')->name('index');
             Route::get('/espacios-disponibles', 'espaciosDisponibles')->name('espacios.disponibles');
-            Route::get('/espacios-reservados', 'espaciosReservados') ->name('espacios.reservados');
+            Route::get('/espacios-reservados', 'espaciosReservados')->name('espacios.reservados');
             Route::post('/ingresos', 'store')->name('store');
-            Route::get('/vehiculo-por-placa', 'consultarPorPlaca') ->name('vehiculo.placa');
+            Route::get('/vehiculo-por-placa', 'consultarPorPlaca')->name('vehiculo.placa');
         });
 
     Route::prefix('parqueo/personas')->middleware('permiso:gestionar_personas')->name('personas.')
@@ -232,17 +240,16 @@ Route::middleware('auth')->group(function (): void {
 
     // Cobros y salidas
     Route::prefix('parqueo/cobros')
-    ->name('cobros.')
-    ->middleware('permiso:cobrar_servicios')
-    ->controller(CobroController::class)
-    ->group(function () {
+        ->name('cobros.')
+        ->middleware('permiso:cobrar_servicios')
+        ->controller(CobroController::class)
+        ->group(function () {
             Route::post('/verificar-nit', 'verificarNit')->name('verificar-nit');
             Route::get('/{recepcion}/calcular', 'calcular')->name('calcular');
             Route::post('/{recepcion}/confirmar', 'confirmar')->name('confirmar');
             Route::patch('/{recepcion}/salida-sin-cobro', 'registrarSalidaSinCobro')->name('salida.sin-cobro');
             Route::patch('/{recepcion}/salir-sin-cobro-tolerancia', 'cancelarDentroTolerancia')->name('salida.sin-cobro-tolerancia');
         });
-
 
     Route::middleware('permiso:abrir_caja')->group(function () {
         Route::get('/caja', [CajaController::class, 'index'])->name('caja.index');
@@ -253,7 +260,7 @@ Route::middleware('auth')->group(function (): void {
     });
 
     // Datos del historial de parqueo
-   // Route::get('/parqueo/historial/datos', [HistorialController::class, 'index'])->name('parqueo.historial.datos');
+    // Route::get('/parqueo/historial/datos', [HistorialController::class, 'index'])->name('parqueo.historial.datos');
 
     Route::get('/parqueo/historial/datos', [HistorialController::class, 'index'])->middleware('permiso:consultar_historial')->name('parqueo.historial.datos');
 

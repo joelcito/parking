@@ -125,8 +125,13 @@ async function verPermisos(rolId, nombreRol, boton) {
         });
 
     } catch (error) {
-        alert(error.message);
-    }
+    Swal.fire({
+        icon: 'error',
+        title: 'Error',
+        text: error.message,
+        confirmButtonText: 'Aceptar'
+    });
+}
 }
     document.addEventListener('submit', async function(event) {
         if (event.target.id !== 'permissions-form') return;
@@ -139,7 +144,8 @@ async function verPermisos(rolId, nombreRol, boton) {
         const permisos = Array.from(
             formulario.querySelectorAll('input[name="permisos[]"]:checked')
         ).map(input => Number(input.value));
-
+console.log('Permisos seleccionados:', permisos);
+console.log('¿Se está enviando ver_panel?', permisos.includes(1));
         boton.disabled = true;
 
         try {

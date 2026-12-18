@@ -38,9 +38,9 @@
     $camposTemporales.toggle(!propietario);
 
     if (propietario) {
-                $panelReservados.removeAttr('hidden');
-                cargarEspaciosReservados(placaBuscada);
-            } else {
+    $panelReservados.removeAttr('hidden');
+    return cargarEspaciosReservados(placaBuscada);
+        }else {
                 $panelReservados.attr('hidden', true);
                 $espaciosReservados.empty();
                 $espacioReservadoId.val('');
@@ -91,9 +91,12 @@
         }
 
         let consultaPlaca = null;
+        let consultaEspaciosReservados = null;
         let vehiculoIdentificado = false;
         let placaConsultada = '';
         let vehiculoBloqueado = false;
+
+
 
         function limpiarAsignacion() {
         $piso.prop('disabled', false);
@@ -119,12 +122,15 @@
             Consultando espacios reservados...
         </p>
     `);
+
     $espacioReservadoId.val('');
-    request({
+
+    const solicitud = request({
         url: urls.reservados,
         method: 'GET'
-    })
-    .done(function (response) {
+    });
+
+    solicitud.done(function (response) {
         const espacios = response.espacios || [];
 
         if (!espacios.length) {
@@ -164,6 +170,7 @@
         });
 
         $espaciosReservados.html(contenido.join(''));
+
         const placa = String(placaBuscada)
             .trim()
             .toUpperCase()
@@ -190,8 +197,9 @@
                 );
             }
         }
-    })
-    .fail(function (xhr) {
+    });
+
+    solicitud.fail(function (xhr) {
         $espaciosReservados.html(`
             <p class="text-danger">
                 No se pudieron consultar los espacios reservados.
@@ -204,41 +212,9 @@
             'error'
         );
     });
+
+    return solicitud;
 }
-
-
-$form.on(
-    'change',
-    'input[name="categoria_parqueo"]',
-    function () {
-        const categoria = $(this).val();
-        sincronizarCategoria(categoria);
-        $tipo.prop('disabled', false);
-        $('input[name="categoria_parqueo"]').prop('disabled', false);
-        $piso.prop('disabled', false);
-        $espacio.prop('disabled', false);
-        if (categoria === 'propietario') {
-            if (consultaPlaca) {
-                consultaPlaca.abort();
-                consultaPlaca = null;
-            }
-
-            vehiculoIdentificado = false;
-            placaConsultada = '';
-            vehiculoBloqueado = false;
-            limpiarAsignacion();
-            return;
-        }
-
-        if ($placa.val().trim().length >= 3) {
-            consultarVehiculoPorPlaca();
-        } else {
-            limpiarAsignacion();
-        }
-    }
-);
-
-
     $espaciosReservados.on('click', '.reserved-space-option', function () {
         const $item = $(this);
         const espacioId = String($item.data('id'));
@@ -274,93 +250,113 @@ $form.on(
     });
 
     function consultarVehiculoPorPlaca() {
-        const placa = $placa.val()
+    const placa = $placa.val()
+        .trim()
+        .toUpperCase()
+        .replace(/\s+/g, '');
+
+    if (consultaPlaca) {
+        consultaPlaca.abort();
+        consultaPlaca = null;
+    }
+
+    consultaEspaciosReservados = null;
+    vehiculoIdentificado = false;
+    placaConsultada = '';
+    vehiculoBloqueado = false;
+
+    if (placa.length < 3) {
+        notify('Ingresa una matrícula válida para continuar.', 'warning');
+        return null;
+    }
+
+    $placa.val(placa);
+
+    const solicitud = request({
+        url: urls.vehiculo,
+        method: 'GET',
+        data: { placa }
+    });
+
+    consultaPlaca = solicitud;
+
+    solicitud.done(function (response) {
+        const placaActual = $placa.val()
             .trim()
             .toUpperCase()
             .replace(/\s+/g, '');
 
-        if (consultaPlaca) {
-            consultaPlaca.abort();
-            consultaPlaca = null;
+        if (placaActual !== placa) {
+            return;
+        }
+
+        vehiculoIdentificado = true;
+        placaConsultada = placa;
+
+        const tipoVehiculo = response.tipo;
+
+        if (['vehiculo', 'motocicleta'].includes(tipoVehiculo)) {
+            $tipo.val(tipoVehiculo).trigger('change.select2');
+        }
+
+        if (response.ya_en_parqueo || (response.bloqueado && !response.reservado)) {
+            vehiculoBloqueado = true;
+
+            notify(
+                response.message || 'Este vehículo ya se encuentra en el parqueo.',
+                'warning'
+            );
+
+            return;
+        }
+
+        if (response.reservado && response.espacio) {
+            vehiculoBloqueado = false;
+
+            consultaEspaciosReservados = sincronizarCategoria(
+                'propietario',
+                placa
+            );
+
+            notify(
+                'Matrícula identificada. Se está cargando su espacio reservado.',
+                'success'
+            );
+
+            return;
+        }
+
+        vehiculoBloqueado = false;
+
+        if (esPermanente()) {
+            sincronizarCategoria('cliente');
+        }
+    });
+
+    solicitud.fail(function (xhr, status) {
+        if (status === 'abort') {
+            return;
         }
 
         vehiculoIdentificado = false;
         placaConsultada = '';
         vehiculoBloqueado = false;
 
-        if (placa.length < 3) {
-            return;
+        notify(
+            xhr.responseJSON?.message ||
+            'No se pudo consultar la matrícula.',
+            'error'
+        );
+    });
+
+    solicitud.always(function () {
+        if (consultaPlaca === solicitud) {
+            consultaPlaca = null;
         }
-        $placa.val(placa);
-        $espaciosReservados.html(`
-            <p class="text-muted">
-                Consultando matrícula...
-            </p>
-        `);
+    });
 
-        consultaPlaca = request({
-            url: urls.vehiculo,
-            method: 'GET',
-            data: { placa }
-        });
-
-        consultaPlaca.done(function (response) {
-            if (
-                $placa.val().trim().toUpperCase().replace(/\s+/g, '') !== placa
-            ) {
-                return;
-            }
-
-            vehiculoIdentificado = true;
-            placaConsultada = placa;
-            const tipoVehiculo = response.tipo;
-
-            if (['vehiculo', 'motocicleta'].includes(tipoVehiculo)) {
-                $tipo.val(tipoVehiculo).trigger('change.select2');
-            }
-            if (response.ya_en_parqueo || (response.bloqueado && !response.reservado)) {
-                vehiculoBloqueado = true;
-
-                notify(
-                    response.message || 'Este vehículo ya se encuentra en el parqueo.',
-                    'warning'
-                );
-
-                return;
-            }
-            if (response.reservado && response.espacio) {
-                vehiculoBloqueado = false;
-                sincronizarCategoria('propietario', placa);
-                notify(
-                    'Matrícula identificada. Se seleccionará su espacio reservado.',
-                    'success'
-                );
-
-                return;
-            }
-            vehiculoBloqueado = false;
-            if (esPermanente()) {
-                sincronizarCategoria('cliente');
-            }
-
-        });
-
-        consultaPlaca.fail(function (xhr, status) {
-            if (status === 'abort') {
-                return;
-            }
-
-            vehiculoIdentificado = false;
-            placaConsultada = '';
-            vehiculoBloqueado = false;
-
-            notify(
-                xhr.responseJSON?.message ||
-                'No se pudo consultar la matrícula.',
-                'error'
-            );
-        });
-    }
+    return solicitud;
+}
         
         let consultaEspacios = null;
         function cargarEspacios(espacioSeleccionado = null) {
@@ -817,6 +813,12 @@ function mostrarRecepciones(recepciones) {
         .toUpperCase()
         .replace(/\s+/g, '');
 
+            if (placa !== placaConsultada) {
+        vehiculoIdentificado = false;
+        placaConsultada = '';
+        vehiculoBloqueado = false;
+    }
+
         
     if (placa.length === 0) {
         // Cancelar consulta pendiente.
@@ -849,12 +851,6 @@ function mostrarRecepciones(recepciones) {
     }
 });
 
-$placa.on('blur', function () {
-    if (esPermanente()) return;
-
-    consultarVehiculoPorPlaca();
-});
-
         $espacio.on('change', function () {
             actualizarAsignacion();
             const espacioId = String($espacio.val() || '');
@@ -866,52 +862,95 @@ $placa.on('blur', function () {
         });
 
              
-    $form.on('submit', function (e) {
-        e.preventDefault();
-        const placaActual = $placa.val()
-            .trim()
-            .toUpperCase()
-            .replace(/\s+/g, '');
-        const categoriaActual = $('input[name="categoria_parqueo"]:checked').val();
+   $form.on('submit', async function (e) {
+    e.preventDefault();
 
-    if (['cliente', 'administrativo'].includes(categoriaActual)) {
-        if (!placaActual) {
-            notify('Ingresa la matrícula del vehículo.', 'warning');
-            return;
-        }
+    const placaActual = $placa.val()
+        .trim()
+        .toUpperCase()
+        .replace(/\s+/g, '');
 
-        if (placaActual !== placaConsultada || !vehiculoIdentificado) {
-            notify(
-                'Espera a que termine la consulta de la matrícula.',
-                'warning'
-            );
-            return;
-        }
+    let categoriaActual = $('input[name="categoria_parqueo"]:checked').val();
+
+    if (!placaActual) {
+        notify('Ingresa la matrícula del vehículo.', 'warning');
+        return;
     }
 
-    if (categoriaActual === 'propietario') {
-        if (!placaActual) {
-            notify('Ingresa la matrícula del vehículo.', 'warning');
-            return;
+    const $boton = $('#entry-submit');
+    $boton.prop('disabled', true);
+
+    try {
+        // 1. Consultar la matrícula al presionar Registrar ingreso.
+        if (['cliente', 'administrativo'].includes(categoriaActual)) {
+            if (placaActual.length < 3) {
+                notify('Ingresa una matrícula válida.', 'warning');
+                return;
+            }
+
+            try {
+                const solicitud = consultarVehiculoPorPlaca();
+
+                if (!solicitud) {
+                    return;
+                }
+
+                await solicitud;
+
+                // Si la matrícula pertenece a un propietario,
+                // esperar también la carga de sus espacios reservados.
+                if (consultaEspaciosReservados) {
+                    await consultaEspaciosReservados;
+                    consultaEspaciosReservados = null;
+                }
+            } catch (error) {
+                // La consulta ya muestra su propio mensaje de error.
+                return;
+            }
+
+            if (
+                !vehiculoIdentificado ||
+                placaConsultada !== placaActual
+            ) {
+                return;
+            }
+
+            if (vehiculoBloqueado) {
+                notify(
+                    'No se puede registrar el ingreso. Verifica el estado del vehículo o su espacio.',
+                    'warning'
+                );
+                return;
+            }
+
+            // La consulta pudo cambiar la categoría a propietario.
+            categoriaActual = $('input[name="categoria_parqueo"]:checked').val();
         }
-        const espacioSeleccionado = String($espacio.val() || '');
-        const espacioEnMapa = $('#reception-parking-map')
-            .find('.reception-space')
-            .filter(function () {
-                return String($(this).data('espacio-id')) === espacioSeleccionado;
-            });
-        const esEspacioReservado =
-            espacioSeleccionado !== '' &&
-            espacioEnMapa.length > 0 &&
-            espacioEnMapa.attr('data-estado') === 'reservado';
-        if (!esEspacioReservado) {
-            notify(
-                'Selecciona un espacio reservado en el mapa.',
-                'warning'
-            );
-            return;
+
+        // 2. Validar espacio reservado para propietarios.
+        if (categoriaActual === 'propietario') {
+            const espacioSeleccionado = String($espacio.val() || '');
+
+            const espacioEnMapa = $('#reception-parking-map')
+                .find('.reception-space')
+                .filter(function () {
+                    return String($(this).data('espacio-id')) === espacioSeleccionado;
+                });
+
+            const esEspacioReservado =
+                espacioSeleccionado !== '' &&
+                espacioEnMapa.length > 0 &&
+                espacioEnMapa.attr('data-estado') === 'reservado';
+
+            if (!esEspacioReservado) {
+                notify(
+                    'Selecciona un espacio reservado en el mapa.',
+                    'warning'
+                );
+                return;
+            }
         }
-    }
+
         if (vehiculoBloqueado) {
             notify(
                 'No se puede registrar el ingreso. Verifica el estado del vehículo o su espacio.',
@@ -919,103 +958,110 @@ $placa.on('blur', function () {
             );
             return;
         }
+
         if (!$espacio.val()) {
             notify('Selecciona un espacio disponible.', 'warning');
             return;
         }
 
-        const $boton = $('#entry-submit');
-        $boton.prop('disabled', true);
+        // 3. Registrar el ingreso.
+       const response = await new Promise(function (resolve, reject) {
+    request({
+        url: urls.guardar,
+        method: 'POST',
+        data: $form.serialize() +
+            `&placa=${encodeURIComponent(placaActual)}` +
+            `&tipo=${encodeURIComponent($tipo.val())}` +
+            `&categoria_parqueo=${encodeURIComponent(categoriaActual)}` +
+            `&piso_id=${encodeURIComponent($piso.val())}` +
+            `&espacio_id=${encodeURIComponent($espacio.val())}`
+    })
+    .done(resolve)
+    .fail(reject);
+});
 
-        request({
-            url: urls.guardar,
-            method: 'POST',
-            data: $form.serialize() +
-                `&placa=${encodeURIComponent(placaActual)}` +
-                `&tipo=${encodeURIComponent($tipo.val())}` +
-                `&categoria_parqueo=${encodeURIComponent(categoriaActual)}` +
-                `&piso_id=${encodeURIComponent($piso.val())}` +
-                `&espacio_id=${encodeURIComponent($espacio.val())}`
-        })
-        .done(function (response) {
-            const ticket = response.ticket || {};
+        const ticket = response.ticket || {};
 
-            const datosTicket = {
-                placa: placaActual,
-                numero: ticket.numero || '—',
-                fecha: formatoFecha(
-                    ticket.fecha_hora_ingreso || ticket.fecha || new Date()
-                ),
-                ubicacion: `${$piso.find('option:selected').text()} · ${$espacio.find('option:selected').text()}`,
-                tipo: $tipo.val() === 'motocicleta'
-                    ? 'Motocicleta'
-                    : 'Automóvil',
-                categoria: {
-                    cliente: 'Cliente',
-                    propietario: 'Propietario',
-                    administrativo: 'Administrativo'
-                }[categoriaActual] || 'Desconocido'
-            };
+        const datosTicket = {
+            placa: placaActual,
+            numero: ticket.numero || '—',
+            fecha: formatoFecha(
+                ticket.fecha_hora_ingreso || ticket.fecha || new Date()
+            ),
+            ubicacion: `${$piso.find('option:selected').text()} · ${$espacio.find('option:selected').text()}`,
+            tipo: $tipo.val() === 'motocicleta'
+                ? 'Motocicleta'
+                : 'Automóvil',
+            categoria: {
+                cliente: 'Cliente',
+                propietario: 'Propietario',
+                administrativo: 'Administrativo'
+            }[categoriaActual] || 'Desconocido'
+        };
 
+        notify(
+            response.message || 'Ingreso registrado correctamente.',
+            'success'
+        );
+
+        $form[0].reset();
+
+        vehiculoIdentificado = false;
+        placaConsultada = '';
+        vehiculoBloqueado = false;
+        consultaEspaciosReservados = null;
+
+        sincronizarCategoria('cliente');
+
+        $tipo.prop('disabled', false);
+        $('input[name="categoria_parqueo"]').prop('disabled', false);
+        $piso.prop('disabled', false);
+        $espacioReservadoId.val('');
+        $panelReservados.prop('hidden', true);
+
+        limpiarAsignacion();
+        cargarDatos();
+
+        // 4. Mostrar ticket.
+        const $ticketModal = window.Parqueo.openModal('ticket');
+
+        if ($ticketModal) {
+            $ticketModal.find('#ticket-placa').text(datosTicket.placa);
+            $ticketModal.find('#ticket-numero').text(datosTicket.numero);
+            $ticketModal.find('#ticket-fecha').text(datosTicket.fecha);
+            $ticketModal.find('#ticket-ubicacion').text(datosTicket.ubicacion);
+            $ticketModal.find('#ticket-tipo').text(datosTicket.tipo);
+            $ticketModal.find('#ticket-categoria').text(datosTicket.categoria);
+        }
+
+        // 5. Impresión automática mediante QZ Tray.
+        if (window.Impresora) {
+            window.Impresora.imprimirIngreso(datosTicket)
+                .then(function () {
+                    notify('Ticket de ingreso enviado a la impresora.', 'success');
+                })
+                .catch(function (error) {
+                    console.error('Error al imprimir ticket de ingreso:', error);
+
+                    notify(
+                        'El ingreso se registró, pero no se pudo imprimir: ' +
+                        (error.message || 'Error de impresión.'),
+                        'warning'
+                    );
+                });
+        } else {
             notify(
-                response.message || 'Ingreso registrado correctamente.',
-                'success'
-            );
-
-            $form[0].reset();
-
-            vehiculoIdentificado = false;
-            placaConsultada = '';
-            vehiculoBloqueado = false;
-
-            sincronizarCategoria('cliente');
-
-            $tipo.prop('disabled', false);
-            $('input[name="categoria_parqueo"]').prop('disabled', false);
-            $piso.prop('disabled', false);
-            $espacioReservadoId.val('');
-            $panelReservados.prop('hidden', true);
-
-            limpiarAsignacion();
-            cargarDatos();
-
-            
-const $ticketModal = window.Parqueo.openModal('ticket');
-
-if ($ticketModal) {
-    $ticketModal.find('#ticket-placa').text(datosTicket.placa);
-    $ticketModal.find('#ticket-numero').text(datosTicket.numero);
-    $ticketModal.find('#ticket-fecha').text(datosTicket.fecha);
-    $ticketModal.find('#ticket-ubicacion').text(datosTicket.ubicacion);
-    $ticketModal.find('#ticket-tipo').text(datosTicket.tipo);
-    $ticketModal.find('#ticket-categoria').text(datosTicket.categoria);
-}
-
-// Impresión automática mediante QZ Tray.
-if (window.Impresora) {
-    window.Impresora.imprimirIngreso(datosTicket)
-        .then(function () {
-            notify('Ticket de ingreso enviado a la impresora.', 'success');
-        })
-        .catch(function (error) {
-            console.error('Error al imprimir ticket de ingreso:', error);
-
-            notify(
-                'El ingreso se registró, pero no se pudo imprimir: ' +
-                (error.message || 'Error de impresión.'),
+                'El ingreso se registró, pero no se cargó el módulo de impresión.',
                 'warning'
             );
-        });
-} else {
-    notify('El ingreso se registró, pero no se cargó el módulo de impresión.', 'warning');
-}
+        }
 
-        })
-        .fail(mostrarErrores)
-        .always(function () {
-            $boton.prop('disabled', false);
-        });
-    });
+    } catch (xhr) {
+        mostrarErrores(xhr);
+    } finally {
+        $boton.prop('disabled', false);
+    }
+});
 
         const categoriaInicial = $('input[name="categoria_parqueo"]:checked').val() || 'cliente';
         sincronizarCategoria(categoriaInicial);

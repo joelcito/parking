@@ -277,7 +277,6 @@ public function historial(): JsonResponse
             'usuarioCierre',
         ])
         ->orderByDesc('fecha_apertura')
-        ->limit(50)
         ->get()
         ->map(function ($caja) {
 

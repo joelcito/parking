@@ -144,13 +144,10 @@
 <section class="card" id="panel-historial-cajas">
     <div class="card-header">
         <div class="card-title">Historial de cajas</div>
-        <span class="card-meta" id="caja-historial-estado">
-            Últimas 50 jornadas
-        </span>
     </div>
 
     <div class="table-wrap">
-        <table>
+       <table id="caja-historial-table" data-datatable aria-label="Historial de cajas">
             <thead>
                 <tr>
                     <th>APERTURA</th>
@@ -173,6 +170,8 @@
             </tbody>
         </table>
     </div>
+<div class="table-footer" id="caja-historial-footer"></div>
+
 </section>
 
    <div class="notice" id="caja-notice" style="display: none;"></div>

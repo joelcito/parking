@@ -41,62 +41,67 @@ class RolController extends Controller
     }
 
     
-    public function actualizarPermisos(Request $request, Rol $rol): JsonResponse
-    {
-        $validated = $request->validate([
-            'permisos' => ['present', 'array'],
-            'permisos.*' => ['integer', 'distinct', 'exists:permisos,id'],
-        ]);
+   
+public function actualizarPermisos(Request $request, Rol $rol): JsonResponse
+{
+    $validated = $request->validate([
+        'permisos' => ['present', 'array'],
+        'permisos.*' => ['integer', 'distinct', 'exists:permisos,id'],
+    ]);
 
-        DB::transaction(function () use ($validated, $rol, $request) {
-            $usuarioId = $request->user()->id;
+    $cantidad = DB::transaction(function () use ($validated, $rol, $request) {
+        $usuarioId = $request->user()->id;
 
-            $permisosSeleccionados = Permiso::whereIn(
-                'id',
-                $validated['permisos']
-            )->where('estado', true)
-                ->pluck('id')
-                ->toArray();
+        $permisosSeleccionados = Permiso::whereIn(
+            'id',
+            $validated['permisos']
+        )
+            ->where('estado', true)
+            ->pluck('id')
+            ->toArray();
 
-            $actuales = DB::table('rol_permiso')
-                ->where('rol_id', $rol->id)
-                ->whereNull('deleted_at')
-                ->get();
+        $actuales = DB::table('rol_permiso')
+            ->where('rol_id', $rol->id)
+            ->whereNull('deleted_at')
+            ->get();
 
-            foreach ($actuales as $actual) {
-                if (!in_array($actual->permiso_id, $permisosSeleccionados)) {
-                    DB::table('rol_permiso')
-                        ->where('id', $actual->id)
-                        ->update([
-                            'deleted_at' => now(),
-                            'updated_at' => now(),
-                        ]);
-                }
-            }
-
-            foreach ($permisosSeleccionados as $permisoId) {
-                $existe = DB::table('rol_permiso')
-                    ->where('rol_id', $rol->id)
-                    ->where('permiso_id', $permisoId)
-                    ->whereNull('deleted_at')
-                    ->exists();
-
-                if (!$existe) {
-                    DB::table('rol_permiso')->insert([
-                        'rol_id' => $rol->id,
-                        'permiso_id' => $permisoId,
-                        'usuario_asignador_id' => $usuarioId,
-                        'created_at' => now(),
+        foreach ($actuales as $actual) {
+            if (!in_array($actual->permiso_id, $permisosSeleccionados)) {
+                DB::table('rol_permiso')
+                    ->where('id', $actual->id)
+                    ->update([
+                        'deleted_at' => now(),
                         'updated_at' => now(),
                     ]);
-                }
             }
-        });
+        }
 
-        return response()->json([
-            'estado' => true,
-            'message' => 'Permisos actualizados correctamente.',
-            'cantidad' => count($validated['permisos']),
-        ]);
-    }
+        foreach ($permisosSeleccionados as $permisoId) {
+            $existe = DB::table('rol_permiso')
+                ->where('rol_id', $rol->id)
+                ->where('permiso_id', $permisoId)
+                ->whereNull('deleted_at')
+                ->exists();
+
+            if (!$existe) {
+                DB::table('rol_permiso')->insert([
+                    'rol_id' => $rol->id,
+                    'permiso_id' => $permisoId,
+                    'usuario_asignador_id' => $usuarioId,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+        }
+
+        return count($permisosSeleccionados);
+    });
+
+    return response()->json([
+        'estado' => true,
+        'message' => 'Permisos actualizados correctamente.',
+        'cantidad' => $cantidad,
+    ]);
+}
+
 }

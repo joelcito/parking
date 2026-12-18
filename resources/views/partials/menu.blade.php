@@ -1,5 +1,5 @@
     <aside class="sidebar">
-        <a class="brand" href="{{ route('parking.index', 'recepcion') }}"><span class="brand-icon">P<span>•</span></span><span>parqueo<span class="brand-caption">CENTRO DE OPERACIONES</span></span></a>
+        <a class="brand" href="{{ route('home') }}"><span class="brand-icon">P<span>•</span></span><span>parqueo<span class="brand-caption">CENTRO DE OPERACIONES</span></span></a>
         <div class="location"><span class="location-icon">▦</span><div>Parqueo Central</div><span class="online"></span></div>
         <nav id="navigation" aria-label="Navegación principal">
             @foreach ($navigation as $group => $items)

@@ -21,7 +21,7 @@
             showConfirmButton: false,
             timer: 4000,
             timerProgressBar: true,
-            returnFocus: false,
+           // returnFocus: false,
         });
     }
 

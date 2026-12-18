@@ -45,7 +45,7 @@
                         maxlength="20"
                         required
                         autocomplete="off"
-                        pattern="[A-Za-z0-9 -]{3,20}"
+                        pattern="[A-Za-z0-9\x20\x2D]{3,20}"
                         aria-describedby="plate-hint"
                     >
                 </div>

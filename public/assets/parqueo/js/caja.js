@@ -113,9 +113,11 @@ $(document).ready(function () {
     }
 
 
-    function cargarHistorialCajas() {
+    let dataTableHistorial = null;
 
-    const $tbody = $('#caja-historial-body');
+function cargarHistorialCajas() {
+
+    const $tabla = $('#caja-historial-table');
 
     $.ajax({
         url: config.historial,
@@ -124,20 +126,22 @@ $(document).ready(function () {
 
         success: function (respuesta) {
 
-            $tbody.empty();
+            const cajas = respuesta.cajas || [];
 
-            if (!respuesta.cajas || respuesta.cajas.length === 0) {
-                $tbody.append(`
-                    <tr>
-                        <td colspan="9" class="text-center">
-                            Todavía no existen cajas registradas.
-                        </td>
-                    </tr>
-                `);
+            // Inicializar DataTables una sola vez.
+            if (!dataTableHistorial) {
+                dataTableHistorial = $tabla.DataTable();
+            }
+
+            // Limpiar los registros anteriores.
+            dataTableHistorial.clear();
+
+            if (cajas.length === 0) {
+                dataTableHistorial.draw();
                 return;
             }
 
-            respuesta.cajas.forEach(function (caja) {
+            cajas.forEach(function (caja) {
 
                 function nombreCompleto(usuario) {
                     if (!usuario) return '--';
@@ -149,8 +153,13 @@ $(document).ready(function () {
                     ].filter(Boolean).join(' ') || '--';
                 }
 
-                const responsableApertura = nombreCompleto(caja.usuario_apertura);
-                const responsableCierre = nombreCompleto(caja.usuario_cierre);
+                const responsableApertura = nombreCompleto(
+                    caja.usuario_apertura
+                );
+
+                const responsableCierre = nombreCompleto(
+                    caja.usuario_cierre
+                );
 
                 const fechaApertura = caja.fecha_apertura
                     ? new Date(caja.fecha_apertura).toLocaleString('es-BO')
@@ -163,8 +172,6 @@ $(document).ready(function () {
                 const estado = caja.estado === 'abierta'
                     ? 'Abierta'
                     : 'Cerrada';
-
-                const $fila = $('<tr>');
 
                 const columnas = [
                     fechaApertura,
@@ -182,24 +189,18 @@ $(document).ready(function () {
                     estado
                 ];
 
-                columnas.forEach(function (valor) {
-                    $('<td>').text(valor).appendTo($fila);
-                });
-
-                $tbody.append($fila);
+                dataTableHistorial.row.add(columnas);
             });
+
+            // Dibujar nuevamente la tabla con los registros actualizados.
+            dataTableHistorial.draw();
         },
 
         error: function (xhr) {
-            console.error('Error al cargar historial:', xhr.responseText);
-
-            $tbody.html(`
-                <tr>
-                    <td colspan="9" class="text-center">
-                        No se pudo cargar el historial de cajas.
-                    </td>
-                </tr>
-            `);
+            console.error(
+                'Error al cargar historial:',
+                xhr.responseText
+            );
         }
     });
 }
